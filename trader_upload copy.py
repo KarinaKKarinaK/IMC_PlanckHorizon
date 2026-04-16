@@ -4,6 +4,21 @@ from datamodel import Order, OrderDepth, Symbol, TradingState
 
 
 class Trader:
+    """
+    Two completely separate strategies based on each product's statistical pattern:
+
+    INTARIAN_PEPPER_ROOT (IPR) — Pure Trend Follower:
+    - Pattern: Linear uptrend +0.1/tick, ACF(diffs)=-0.5
+    - Strategy: Take ALL asks immediately (max long in ~3 ticks), never sell.
+
+    ASH_COATED_OSMIUM (ACO) — Best-Quote Market Maker:
+    - Pattern: Stationary ~10000, ACF(diffs)=-0.5 (strong mean reversion)
+    - Key insight: Post passive bid at best_bid+1 and ask at best_ask-1.
+      This puts us INSIDE the existing spread by 1 tick — we are the most
+      competitive quote so any market participant hits us first.
+    - EMA (alpha=0.9) + ACF prediction shift for active taking.
+    """
+
     def run(self, state: TradingState) -> Tuple[Dict[Symbol, List[Order]], int, str]:
         result: Dict[Symbol, List[Order]] = {}
         conversions = 0
@@ -30,128 +45,106 @@ class Trader:
         return result, conversions, json.dumps(trader_data)
 
     def trade_ipr(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
-        """IPR has a strong linear uptrend. Take all asks to build max long ASAP, never sell."""
+        """IPR: Pure trend following. Take all asks, hold max long, never sell."""
         orders: List[Order] = []
         product = "INTARIAN_PEPPER_ROOT"
 
         best_bid = max(od.buy_orders.keys()) if od.buy_orders else None
         best_ask = min(od.sell_orders.keys()) if od.sell_orders else None
-
         if best_bid is None and best_ask is None:
             return orders
 
-        if best_bid is not None and best_ask is not None:
-            mid = (best_bid + best_ask) / 2
-        elif best_bid is not None:
-            mid = best_bid
-        else:
-            mid = best_ask
-
-        ema_key = "ipr_ema"
-        if ema_key in td:
-            ema = td[ema_key] * 0.5 + mid * 0.5
-        else:
-            ema = mid
-        td[ema_key] = ema
-
+        mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
+        ema = td.get("ipr_ema", mid)
+        ema = ema * 0.5 + mid * 0.5
+        td["ipr_ema"] = ema
         fair = round(ema)
-        original_pos = position  # save before active trades
+        original_pos = position
 
-        # Take ALL available asks to reach max long immediately
-        if od.sell_orders:
-            for ask_price in sorted(od.sell_orders.keys()):
-                ask_vol = -od.sell_orders[ask_price]
-                can_buy = limit - position
-                qty = min(ask_vol, can_buy)
+        # Take ALL available asks immediately
+        for ask_price in sorted(od.sell_orders.keys()):
+            qty = min(-od.sell_orders[ask_price], limit - position)
+            if qty > 0:
+                orders.append(Order(product, ask_price, qty))
+                position += qty
+
+        # Only sell at extreme premium (essentially never)
+        for bid_price in sorted(od.buy_orders.keys(), reverse=True):
+            if bid_price >= fair + 20:
+                qty = min(od.buy_orders[bid_price], limit + position)
                 if qty > 0:
-                    orders.append(Order(product, ask_price, qty))
-                    position += qty
-
-        # Only sell at extreme premium — never fight the uptrend
-        if od.buy_orders:
-            for bid_price in sorted(od.buy_orders.keys(), reverse=True):
-                if bid_price >= fair + 20:
-                    bid_vol = od.buy_orders[bid_price]
-                    can_sell = limit + position
-                    qty = min(bid_vol, can_sell)
-                    if qty > 0:
-                        orders.append(Order(product, bid_price, -qty))
-                        position -= qty
+                    orders.append(Order(product, bid_price, -qty))
+                    position -= qty
 
         can_buy = limit - position
-        # KEY FIX: use original_pos for passive sell to avoid limit violation
-        passive_sell_cap = limit + original_pos
+        passive_sell = limit + original_pos  # capped to avoid limit violation
 
         if can_buy > 0:
             orders.append(Order(product, fair - 1, can_buy))
-        if passive_sell_cap > 0:
-            orders.append(Order(product, fair + 20, -passive_sell_cap))
+        if passive_sell > 0:
+            orders.append(Order(product, fair + 20, -passive_sell))
 
         return orders
 
     def trade_aco(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
-        """ACO mean-reverts around ~10000, std~5. Wide passive spread captures mean reversion."""
+        """
+        ACO: Best-quote market maker. Post 1 tick inside spread to be
+        the most competitive passive quote. ACF=-0.5 signal for active taking.
+        """
         orders: List[Order] = []
         product = "ASH_COATED_OSMIUM"
 
         best_bid = max(od.buy_orders.keys()) if od.buy_orders else None
         best_ask = min(od.sell_orders.keys()) if od.sell_orders else None
-
         if best_bid is None and best_ask is None:
             return orders
 
-        if best_bid is not None and best_ask is not None:
-            mid = (best_bid + best_ask) / 2
-        elif best_bid is not None:
-            mid = best_bid
-        else:
-            mid = best_ask
+        mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
 
-        # Slow EMA as stable anchor for fair value
-        ema_key = "aco_ema"
-        if ema_key in td:
-            ema = td[ema_key] * 0.8 + mid * 0.2
-        else:
-            ema = mid
-        td[ema_key] = ema
-
+        ema = td.get("aco_ema", mid)
+        ema = ema * 0.9 + mid * 0.1
+        td["aco_ema"] = ema
         fair = round(ema)
-        original_pos = position  # save before active trades
+
+        # ACF=-0.5 predictive signal
+        prev_mid = td.get("aco_prev", mid)
+        last_change = mid - prev_mid
+        td["aco_prev"] = mid
+        ft = fair + 0.1 * (-0.5) * last_change
+
+        original_pos = position
         active_long = 0
         active_short = 0
 
-        # Take immediately mispriced orders
-        if od.sell_orders:
-            for ask_price in sorted(od.sell_orders.keys()):
-                if ask_price < fair:
-                    ask_vol = -od.sell_orders[ask_price]
-                    can_buy = limit - position
-                    qty = min(ask_vol, can_buy)
-                    if qty > 0:
-                        orders.append(Order(product, ask_price, qty))
-                        position += qty
-                        active_long += qty
+        for ask_price in sorted(od.sell_orders.keys()):
+            if ask_price < ft:
+                qty = min(-od.sell_orders[ask_price], limit - position)
+                if qty > 0:
+                    orders.append(Order(product, ask_price, qty))
+                    position += qty
+                    active_long += qty
 
-        if od.buy_orders:
-            for bid_price in sorted(od.buy_orders.keys(), reverse=True):
-                if bid_price > fair:
-                    bid_vol = od.buy_orders[bid_price]
-                    can_sell = limit + position
-                    qty = min(bid_vol, can_sell)
-                    if qty > 0:
-                        orders.append(Order(product, bid_price, -qty))
-                        position -= qty
-                        active_short += qty
+        for bid_price in sorted(od.buy_orders.keys(), reverse=True):
+            if bid_price > ft:
+                qty = min(od.buy_orders[bid_price], limit + position)
+                if qty > 0:
+                    orders.append(Order(product, bid_price, -qty))
+                    position -= qty
+                    active_short += qty
 
-        # KEY FIX: cap passive orders so total doesn't violate exchange limit
-        passive_buy_cap = (limit - original_pos) - active_long
-        passive_sell_cap = (limit + original_pos) - active_short
+        passive_buy = (limit - original_pos) - active_long
+        passive_sell = (limit + original_pos) - active_short
 
-        half_spread = 6
+        # Post 1 tick inside the existing spread — most competitive quote
+        buy_price = best_bid + 1 if best_bid else fair - 6
+        sell_price = best_ask - 1 if best_ask else fair + 6
+        if buy_price >= sell_price:
+            buy_price = fair - 3
+            sell_price = fair + 3
 
-        if passive_buy_cap > 0:
-            orders.append(Order(product, fair - half_spread, passive_buy_cap))
-        if passive_sell_cap > 0:
-            orders.append(Order(product, fair + half_spread, -passive_sell_cap))
+        if passive_buy > 0:
+            orders.append(Order(product, buy_price, passive_buy))
+        if passive_sell > 0:
+            orders.append(Order(product, sell_price, -passive_sell))
 
         return orders
