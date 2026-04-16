@@ -101,7 +101,10 @@ class Trader:
 
         mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
 
-        ema = td.get("aco_ema", mid)
+        # Initialize to known stationary mean (10001 ≈ true mean 10000.2) for accuracy from tick 0
+        if "aco_ema" not in td:
+            td["aco_ema"] = 10001.0
+        ema = td["aco_ema"]
         ema = ema * 0.9 + mid * 0.1
         td["aco_ema"] = ema
         fair = round(ema)
