@@ -260,31 +260,31 @@ class Trader:
 
     def trade_velvet_mm(self, state: TradingState, projected_positions: Dict[str, int],
                         mid: float) -> List[Order]:
-        """Velvetfruit market-making: capture the ~5pt spread with inventory skew."""
+        """Velvetfruit market-making: post 1 tick inside spread to be best quote.
+        With Velvetfruit spread=5 and limit=200, captures significant PnL via NPC fills."""
         if mid is None:
             return []
         depth = state.order_depths.get(self.VELVET)
         if depth is None:
             return []
         pos = projected_positions.get(self.VELVET, 0)
-        limit = 100
-        edge = 2
-        skew = int((pos / limit) * edge)
-        buy_p = int(mid - edge - skew)
-        sell_p = int(mid + edge - skew)
-        best_bid = max(depth.buy_orders) if depth.buy_orders else None
-        best_ask = min(depth.sell_orders) if depth.sell_orders else None
-        # Don't post worse than existing market
-        if best_bid:
-            buy_p = max(buy_p, best_bid)
-        if best_ask:
-            sell_p = min(sell_p, best_ask)
+        limit = 200  # max limit
+        best_bid = max(depth.buy_orders) if depth.buy_orders else int(mid - 3)
+        best_ask = min(depth.sell_orders) if depth.sell_orders else int(mid + 3)
+        # Post 1 tick inside spread = best quote = first in queue for fills
+        skew = int((pos / limit) * 2)  # inventory skew to avoid one-sided accumulation
+        buy_p = best_bid + 1 - skew
+        sell_p = best_ask - 1 - skew
+        if buy_p >= sell_p:
+            buy_p = int(mid - 1)
+            sell_p = int(mid + 1)
+        if buy_p >= sell_p:
+            return []
         orders: List[Order] = []
-        if buy_p < sell_p:
-            if pos < limit:
-                orders.append(Order(self.VELVET, buy_p, min(10, limit - pos)))
-            if pos > -limit:
-                orders.append(Order(self.VELVET, sell_p, -min(10, limit + pos)))
+        if pos < limit:
+            orders.append(Order(self.VELVET, buy_p, min(30, limit - pos)))
+        if pos > -limit:
+            orders.append(Order(self.VELVET, sell_p, -min(30, limit + pos)))
         projected_positions[self.VELVET] = pos
         return orders
 
@@ -410,8 +410,8 @@ class Trader:
         buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
         sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
         if start_pos + buy_ordered < limit:
-            bid = fair - 11
-            qty = min(8, limit - start_pos - buy_ordered)
+            bid = fair - 14
+            qty = min(10, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
             # Second buy tier at better price
             bid2 = fair - 15
@@ -419,7 +419,7 @@ class Trader:
             if qty2 > 0:
                 orders.append(Order(symbol, bid2, qty2))
             # Third buy tier
-            bid3 = fair - 14
+            bid3 = fair - 16
             qty3 = min(25, limit - start_pos - buy_ordered - qty - qty2)
             if qty3 > 0:
                 orders.append(Order(symbol, bid3, qty3))
