@@ -200,20 +200,15 @@ def main() -> None:
 
     total = 0.0
     # Pair up Round 1 and Round 3 days by index
-    r1_days = [
-        R1_DATA / "prices_round_1_day_-2.csv",
-        R1_DATA / "prices_round_1_day_-1.csv",
-        R1_DATA / "prices_round_1_day_0.csv",
-    ]
     r3_days = [
         R3_DATA / "prices_round_3_day_0.csv",
         R3_DATA / "prices_round_3_day_1.csv",
         R3_DATA / "prices_round_3_day_2.csv",
     ]
 
-    for i, (r1, r3) in enumerate(zip(r1_days, r3_days)):
+    for i, r3 in enumerate(r3_days):
         try:
-            pnl = run_sim(trader, [r1, r3], f"day_{i}")
+            pnl = run_sim(trader, [r3], f"day_{i}")
         except Exception as exc:
             print(f"ERROR day {i}: {exc}", file=sys.stderr)
             pnl = 0.0

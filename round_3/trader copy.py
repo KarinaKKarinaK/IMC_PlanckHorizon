@@ -47,7 +47,7 @@ class Trader:
     VOUCHER_TRADE_CAP = 400
     FLATTEN_AFTER_TIMESTAMP = 64_700
 
-    HYDROGEL_FAIR = 9957
+    HYDROGEL_FAIR = 9952
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
 
@@ -85,15 +85,6 @@ class Trader:
                 td = json.loads(state.traderData)
             except Exception:
                 td = {}
-
-        # --- Round 1/2 products ---
-        for product in state.order_depths:
-            od = state.order_depths[product]
-            pos = getattr(state, "position", {}).get(product, 0) if state.position else 0
-            if product == "INTARIAN_PEPPER_ROOT":
-                result[product] = self.trade_ipr(od, pos, 80, td)
-            elif product == "ASH_COATED_OSMIUM":
-                result[product] = self.trade_aco(od, pos, 80, td)
 
         projected_positions[self.HYDROGEL] = projected_positions.get(self.HYDROGEL, 0)
 
