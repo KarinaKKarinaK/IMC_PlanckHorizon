@@ -47,7 +47,7 @@ class Trader:
     VOUCHER_TRADE_CAP = 400
     FLATTEN_AFTER_TIMESTAMP = 64_700
 
-    HYDROGEL_FAIR = 9954
+    HYDROGEL_FAIR = 9957
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
 
@@ -131,10 +131,10 @@ class Trader:
                 if orders:
                     result[symbol] = orders
 
-            # Velvetfruit market-making (independent alpha from spread capture)
-            velvet_mm = self.trade_velvet_mm(state, projected_positions, velvet_mid)
-            if velvet_mm:
-                result[self.VELVET] = result.get(self.VELVET, []) + velvet_mm
+            # Velvetfruit trend-following: take all asks
+            vf_orders = self.trade_velvet_trend(state, projected_positions, velvet_mid, limit=200)
+            if vf_orders:
+                result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
 
             hedge_orders = self.hedge_velvet_delta(
                 state, projected_positions, velvet_mid, option_deltas
@@ -160,6 +160,8 @@ class Trader:
         fair = round(ema)
         original_pos = position
         for ask_price in sorted(od.sell_orders.keys()):
+            if ask_price > fair + 5:  # Cap buys to within 5 of EMA
+                break
             qty = min(-od.sell_orders[ask_price], limit - position)
             if qty > 0:
                 orders.append(Order(product, ask_price, qty))
@@ -191,7 +193,7 @@ class Trader:
         if "aco_ema" not in td:
             td["aco_ema"] = 10000.0
         ema = td["aco_ema"]
-        ema = ema * 0.99 + mid * 0.01
+        ema = ema * 0.90 + mid * 0.10
         td["aco_ema"] = ema
         fair = round(ema)
         prev_mid = td.get("aco_prev", mid)
@@ -215,6 +217,17 @@ class Trader:
                     orders.append(Order(product, bid_price, -qty))
                     position -= qty
                     active_short += qty
+        # Aggressive mean-reversion when significantly mispriced
+        if mid < ema - 10 and best_ask is not None and (limit - position) > 0:
+            qty = limit - position
+            orders.append(Order(product, best_ask, qty))
+            position += qty
+            active_long += qty
+        elif mid > ema + 10 and best_bid is not None and (limit + position) > 0:
+            qty = limit + position
+            orders.append(Order(product, best_bid, -qty))
+            position -= qty
+            active_short += qty
         passive_buy = (limit - original_pos) - active_long
         passive_sell = (limit + original_pos) - active_short
         buy_price = best_bid + 1 if best_bid else fair - 8
@@ -226,6 +239,23 @@ class Trader:
             orders.append(Order(product, buy_price, passive_buy))
         if passive_sell > 0:
             orders.append(Order(product, sell_price, -passive_sell))
+        return orders
+
+    def trade_velvet_trend(self, state, projected_positions, mid, limit=200):
+        """Velvetfruit trend follower: take all asks up to limit."""
+        if mid is None:
+            return []
+        depth = state.order_depths.get(self.VELVET)
+        if depth is None:
+            return []
+        orders = []
+        pos = projected_positions.get(self.VELVET, 0)
+        for ask_price in sorted(depth.sell_orders.keys()):
+            qty = min(-depth.sell_orders[ask_price], limit - pos)
+            if qty > 0:
+                orders.append(Order(self.VELVET, ask_price, qty))
+                pos += qty
+        projected_positions[self.VELVET] = pos
         return orders
 
     def trade_velvet_mm(self, state: TradingState, projected_positions: Dict[str, int],
@@ -321,7 +351,7 @@ class Trader:
 
         if pos == projected_positions.get(symbol, 0):
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 17:
+                if bid < fair + 50:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -368,7 +398,7 @@ class Trader:
 
         if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 17:
+                if bid < fair + 50:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -381,12 +411,27 @@ class Trader:
         sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
         if start_pos + buy_ordered < limit:
             bid = fair - 8
-            qty = min(10, limit - start_pos - buy_ordered)
+            qty = min(15, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
+            # Second buy tier at better price
+            bid2 = fair - 10
+            qty2 = min(20, limit - start_pos - buy_ordered - qty)
+            if qty2 > 0:
+                orders.append(Order(symbol, bid2, qty2))
+            # Third buy tier
+            bid3 = fair - 14
+            qty3 = min(25, limit - start_pos - buy_ordered - qty - qty2)
+            if qty3 > 0:
+                orders.append(Order(symbol, bid3, qty3))
         if start_pos - sell_ordered > -limit:
-            ask = fair + 20
-            qty = min(14, limit + start_pos - sell_ordered)
+            ask = fair + 25
+            qty = min(22, limit + start_pos - sell_ordered)
             orders.append(Order(symbol, ask, -qty))
+            # Second tier sell at better price for more fills
+            ask2 = fair + 30
+            qty2 = min(40, limit + start_pos - sell_ordered - qty)
+            if qty2 > 0:
+                orders.append(Order(symbol, ask2, -qty2))
 
         projected_positions[symbol] = pos
         return orders
