@@ -165,7 +165,7 @@ class Trader:
                 orders.append(Order(product, ask_price, qty))
                 position += qty
         for bid_price in sorted(od.buy_orders.keys(), reverse=True):
-            if bid_price >= fair + 20:
+            if bid_price >= fair + 40:
                 qty = min(od.buy_orders[bid_price], limit + position)
                 if qty > 0:
                     orders.append(Order(product, bid_price, -qty))
@@ -175,7 +175,7 @@ class Trader:
         if can_buy > 0:
             orders.append(Order(product, fair - 1, can_buy))
         if passive_sell > 0:
-            orders.append(Order(product, fair + 20, -passive_sell))
+            orders.append(Order(product, fair + 40, -passive_sell))
         return orders
 
     def trade_aco(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
