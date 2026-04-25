@@ -69,7 +69,7 @@ class Trader:
         "VEV_5200": 2.8,
         "VEV_5300": 2.8,
         "VEV_5400": 2.8,
-        "VEV_5500": 4.0,
+        "VEV_5500": 3.0,
         "VEV_6000": 0.5,
         "VEV_6500": 1.0,
     }
@@ -109,10 +109,6 @@ class Trader:
                     hydrogel_orders = self.trade_hydrogel(state, projected_positions)
                     if hydrogel_orders:
                         result[self.HYDROGEL] = hydrogel_orders
-                # VF trend + passive sell continues during flatten
-                vf_orders = self.trade_velvet_trend(state, projected_positions, velvet_mid, limit=200)
-                if vf_orders:
-                    result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
                 trader_data = json.dumps({"strategy": "r3_voucher_timed_flatten"})
                 return result, 0, trader_data
 
@@ -140,7 +136,6 @@ class Trader:
             if vf_orders:
                 result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
 
-
             hedge_orders = self.hedge_velvet_delta(
                 state, projected_positions, velvet_mid, option_deltas
             )
@@ -165,7 +160,7 @@ class Trader:
         fair = round(ema)
         original_pos = position
         for ask_price in sorted(od.sell_orders.keys()):
-            if ask_price > fair + 7:  # Cap buys to within 7 of EMA
+            if ask_price > fair + 5:  # Cap buys to within 5 of EMA
                 break
             qty = min(-od.sell_orders[ask_price], limit - position)
             if qty > 0:
@@ -247,7 +242,7 @@ class Trader:
         return orders
 
     def trade_velvet_trend(self, state, projected_positions, mid, limit=200):
-        """Velvetfruit trend follower: take asks at or below mid+1. Also swing-trade when at max."""
+        """Velvetfruit trend follower: take all asks up to limit."""
         if mid is None:
             return []
         depth = state.order_depths.get(self.VELVET)
@@ -255,19 +250,11 @@ class Trader:
             return []
         orders = []
         pos = projected_positions.get(self.VELVET, 0)
-        # Buy when ask <= mid+1
         for ask_price in sorted(depth.sell_orders.keys()):
-            if ask_price > mid + 1:
-                break
             qty = min(-depth.sell_orders[ask_price], limit - pos)
             if qty > 0:
                 orders.append(Order(self.VELVET, ask_price, qty))
                 pos += qty
-        # Passive sell: post ask at best_ask (mid+3) when we have significant long position
-        # This is the main competition lever - NPC bots will fill our ask
-        if pos > 10:
-            best_ask = min(depth.sell_orders.keys()) if depth.sell_orders else int(mid + 3)
-            orders.append(Order(self.VELVET, best_ask, -min(100, pos)))
         projected_positions[self.VELVET] = pos
         return orders
 
@@ -318,9 +305,9 @@ class Trader:
         
         orders: List[Order] = []
         if pos < limit:
-            orders.append(Order(self.VELVET, buy_p, min(200, limit - pos)))
+            orders.append(Order(self.VELVET, buy_p, min(30, limit - pos)))
         if pos > -limit:
-            orders.append(Order(self.VELVET, sell_p, -min(200, limit + pos)))
+            orders.append(Order(self.VELVET, sell_p, -min(30, limit + pos)))
         projected_positions[self.VELVET] = pos
         return orders
 
@@ -335,7 +322,7 @@ class Trader:
                 continue
 
             orders: List[Order] = []
-            if pos < 16200:
+            if pos < 0:
                 remaining = -pos
                 for ask, volume in sorted(depth.sell_orders.items()):
                     qty = min(remaining, -volume)
@@ -389,7 +376,7 @@ class Trader:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
                 if bid < fair + 55:
                     break
-                qty = min(volume, min(50, limit + pos))
+                qty = min(volume, limit + pos)
                 if qty <= 0:
                     break
                 orders.append(Order(symbol, bid, -qty))
@@ -436,51 +423,29 @@ class Trader:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
                 if bid < fair + 55:
                     break
-                qty = min(volume, min(50, limit + pos))
+                qty = min(volume, limit + pos)
                 if qty <= 0:
                     break
                 orders.append(Order(symbol, bid, -qty))
                 pos -= qty
-        # Moderate aggressive sell: take bids >= fair+19 when long heavy  
-        if pos == start_pos and start_pos > 60:
-            total_sell_capacity = min(start_pos - 40, 160)  # sell down to pos=40
-            for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 19 or total_sell_capacity <= 0:
-                    break
-                qty = min(volume, min(total_sell_capacity, limit + pos))
-                if qty <= 0:
-                    break
-                orders.append(Order(symbol, bid, -qty))
-                pos -= qty
-                total_sell_capacity -= qty
-
-
 
         # Small passive inventory-reducing quotes around the long-run value.
         buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
         sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
         if start_pos + buy_ordered < limit:
-            # Extra buy tier at fair-13 for more competition fills
-            bid0 = fair - 13
-            qty0 = min(8, limit - start_pos - buy_ordered)
-            if qty0 > 0:
-                orders.append(Order(symbol, bid0, qty0))
             bid = fair - 14
-            qty = min(10, limit - start_pos - buy_ordered - qty0)
-            if qty > 0:
-                orders.append(Order(symbol, bid, qty))
+            qty = min(10, limit - start_pos - buy_ordered)
+            orders.append(Order(symbol, bid, qty))
             # Second buy tier at better price
             bid2 = fair - 15
-            qty2 = min(10, limit - start_pos - buy_ordered - qty0 - qty)
+            qty2 = min(10, limit - start_pos - buy_ordered - qty)
             if qty2 > 0:
                 orders.append(Order(symbol, bid2, qty2))
             # Third buy tier
             bid3 = fair - 16
-            qty3 = min(25, limit - start_pos - buy_ordered - qty0 - qty - qty2)
+            qty3 = min(25, limit - start_pos - buy_ordered - qty - qty2)
             if qty3 > 0:
                 orders.append(Order(symbol, bid3, qty3))
-
-
         if start_pos - sell_ordered > -limit:
             ask = fair + 28
             qty = min(13, limit + start_pos - sell_ordered)
@@ -490,14 +455,6 @@ class Trader:
             qty2 = min(50, limit + start_pos - sell_ordered - qty)
             if qty2 > 0:
                 orders.append(Order(symbol, ask2, -qty2))
-            # If long heavy, post at fair+17 to reduce inventory faster
-            if start_pos > 5:
-                ask3 = fair + 19
-                qty3 = min(start_pos - 0, limit + start_pos - sell_ordered - qty - qty2)
-                if qty3 > 0:
-                    orders.append(Order(symbol, ask3, -qty3))
-
-
 
         projected_positions[symbol] = pos
         return orders
@@ -547,7 +504,7 @@ class Trader:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
                 if bid < threshold:
                     break
-                qty = min(volume, min(50, limit + pos))
+                qty = min(volume, limit + pos)
                 if qty <= 0:
                     break
                 orders.append(Order(symbol, bid, -qty))
