@@ -78,12 +78,24 @@ class Trader:
         result: Dict[str, List[Order]] = {}
         projected_positions = dict(getattr(state, "position", {}) or {})
 
-        # Hydrogel re-enabled with tight limit=30
+        # Load persistent state for IPR/ACO EMA tracking
+        td: dict = {}
+        if getattr(state, "traderData", None):
+            try:
+                td = json.loads(state.traderData)
+            except Exception:
+                td = {}
+
+        # --- Round 1/2 products ---
+        for product in state.order_depths:
+            od = state.order_depths[product]
+            pos = getattr(state, "position", {}).get(product, 0) if state.position else 0
+            if product == "INTARIAN_PEPPER_ROOT":
+                result[product] = self.trade_ipr(od, pos, 80, td)
+            elif product == "ASH_COATED_OSMIUM":
+                result[product] = self.trade_aco(od, pos, 80, td)
+
         projected_positions[self.HYDROGEL] = projected_positions.get(self.HYDROGEL, 0)
-        if self.HYDROGEL_ENABLED:
-            hydrogel_orders = self.trade_hydrogel(state, projected_positions)
-            if hydrogel_orders:
-                result[self.HYDROGEL] = hydrogel_orders
 
         velvet_mid = self.mid_price(state.order_depths.get(self.VELVET))
         option_deltas: Dict[str, float] = {}
@@ -92,8 +104,19 @@ class Trader:
                 flatten_orders = self.flatten_active_vouchers(state, projected_positions)
                 if flatten_orders:
                     result.update(flatten_orders)
+                # Hydrogel still runs after voucher flatten
+                if self.HYDROGEL_ENABLED:
+                    hydrogel_orders = self.trade_hydrogel(state, projected_positions)
+                    if hydrogel_orders:
+                        result[self.HYDROGEL] = hydrogel_orders
                 trader_data = json.dumps({"strategy": "r3_voucher_timed_flatten"})
                 return result, 0, trader_data
+
+        # Hydrogel runs before flatten time too
+        if self.HYDROGEL_ENABLED:
+            hydrogel_orders = self.trade_hydrogel(state, projected_positions)
+            if hydrogel_orders:
+                result[self.HYDROGEL] = hydrogel_orders
 
             for symbol, strike in self.VOUCHERS.items():
                 if symbol not in self.ACTIVE_VOUCHERS:
@@ -114,8 +137,90 @@ class Trader:
             if hedge_orders:
                 result[self.VELVET] = result.get(self.VELVET, []) + hedge_orders
 
-        trader_data = json.dumps({"strategy": "r3_voucher_timed_flatten"})
-        return result, 0, trader_data
+        td["strategy"] = "r3_full"
+        return result, 0, json.dumps(td)
+
+    def trade_ipr(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
+        """IPR: Pure trend follower. Take all asks, hold max long."""
+        orders: List[Order] = []
+        product = "INTARIAN_PEPPER_ROOT"
+        best_bid = max(od.buy_orders.keys()) if od.buy_orders else None
+        best_ask = min(od.sell_orders.keys()) if od.sell_orders else None
+        if best_bid is None and best_ask is None:
+            return orders
+        mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
+        ema = td.get("ipr_ema", mid)
+        ema = ema * 0.5 + mid * 0.5
+        td["ipr_ema"] = ema
+        fair = round(ema)
+        original_pos = position
+        for ask_price in sorted(od.sell_orders.keys()):
+            qty = min(-od.sell_orders[ask_price], limit - position)
+            if qty > 0:
+                orders.append(Order(product, ask_price, qty))
+                position += qty
+        for bid_price in sorted(od.buy_orders.keys(), reverse=True):
+            if bid_price >= fair + 20:
+                qty = min(od.buy_orders[bid_price], limit + position)
+                if qty > 0:
+                    orders.append(Order(product, bid_price, -qty))
+                    position -= qty
+        can_buy = limit - position
+        passive_sell = limit + original_pos
+        if can_buy > 0:
+            orders.append(Order(product, fair - 1, can_buy))
+        if passive_sell > 0:
+            orders.append(Order(product, fair + 20, -passive_sell))
+        return orders
+
+    def trade_aco(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
+        """ACO: Best-quote market maker exploiting mean reversion (ACF=-0.5)."""
+        orders: List[Order] = []
+        product = "ASH_COATED_OSMIUM"
+        best_bid = max(od.buy_orders.keys()) if od.buy_orders else None
+        best_ask = min(od.sell_orders.keys()) if od.sell_orders else None
+        if best_bid is None and best_ask is None:
+            return orders
+        mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
+        if "aco_ema" not in td:
+            td["aco_ema"] = 10001.0
+        ema = td["aco_ema"]
+        ema = ema * 0.9 + mid * 0.1
+        td["aco_ema"] = ema
+        fair = round(ema)
+        prev_mid = td.get("aco_prev", mid)
+        last_change = mid - prev_mid
+        td["aco_prev"] = mid
+        ft = fair + 0.1 * (-0.5) * last_change
+        original_pos = position
+        active_long = 0
+        active_short = 0
+        for ask_price in sorted(od.sell_orders.keys()):
+            if ask_price < ft:
+                qty = min(-od.sell_orders[ask_price], limit - position)
+                if qty > 0:
+                    orders.append(Order(product, ask_price, qty))
+                    position += qty
+                    active_long += qty
+        for bid_price in sorted(od.buy_orders.keys(), reverse=True):
+            if bid_price > ft:
+                qty = min(od.buy_orders[bid_price], limit + position)
+                if qty > 0:
+                    orders.append(Order(product, bid_price, -qty))
+                    position -= qty
+                    active_short += qty
+        passive_buy = (limit - original_pos) - active_long
+        passive_sell = (limit + original_pos) - active_short
+        buy_price = best_bid + 1 if best_bid else fair - 6
+        sell_price = best_ask - 1 if best_ask else fair + 6
+        if buy_price >= sell_price:
+            buy_price = fair - 3
+            sell_price = fair + 3
+        if passive_buy > 0:
+            orders.append(Order(product, buy_price, passive_buy))
+        if passive_sell > 0:
+            orders.append(Order(product, sell_price, -passive_sell))
+        return orders
 
     def flatten_active_vouchers(
         self, state: TradingState, projected_positions: Dict[str, int]
