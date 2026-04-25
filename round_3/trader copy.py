@@ -131,8 +131,8 @@ class Trader:
                 if orders:
                     result[symbol] = orders
 
-            # Velvetfruit trend-following: take all asks
-            vf_orders = self.trade_velvet_trend(state, projected_positions, velvet_mid, limit=200)
+            # Velvetfruit market-making (trend-following disabled - VF doesn't trend in first 10%)
+            vf_orders = self.trade_velvet_mm(state, projected_positions, velvet_mid)
             if vf_orders:
                 result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
 
