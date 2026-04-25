@@ -131,6 +131,11 @@ class Trader:
                 if orders:
                     result[symbol] = orders
 
+            # Velvetfruit market-making (independent alpha from spread capture)
+            velvet_mm = self.trade_velvet_mm(state, projected_positions, velvet_mid)
+            if velvet_mm:
+                result[self.VELVET] = result.get(self.VELVET, []) + velvet_mm
+
             hedge_orders = self.hedge_velvet_delta(
                 state, projected_positions, velvet_mid, option_deltas
             )
@@ -174,7 +179,8 @@ class Trader:
         return orders
 
     def trade_aco(self, od: OrderDepth, position: int, limit: int, td: dict) -> List[Order]:
-        """ACO: Best-quote market maker exploiting mean reversion (ACF=-0.5)."""
+        """ACO: Best-quote market maker exploiting mean reversion (ACF=-0.5).
+        Posts 1 tick inside best bid/ask — most competitive passive quote in book."""
         orders: List[Order] = []
         product = "ASH_COATED_OSMIUM"
         best_bid = max(od.buy_orders.keys()) if od.buy_orders else None
@@ -183,9 +189,9 @@ class Trader:
             return orders
         mid = (best_bid + best_ask) / 2 if best_bid and best_ask else (best_bid or best_ask)
         if "aco_ema" not in td:
-            td["aco_ema"] = 10001.0
+            td["aco_ema"] = 10000.0
         ema = td["aco_ema"]
-        ema = ema * 0.9 + mid * 0.1
+        ema = ema * 0.99 + mid * 0.01
         td["aco_ema"] = ema
         fair = round(ema)
         prev_mid = td.get("aco_prev", mid)
@@ -211,15 +217,45 @@ class Trader:
                     active_short += qty
         passive_buy = (limit - original_pos) - active_long
         passive_sell = (limit + original_pos) - active_short
-        buy_price = best_bid + 1 if best_bid else fair - 6
-        sell_price = best_ask - 1 if best_ask else fair + 6
+        buy_price = best_bid + 1 if best_bid else fair - 8
+        sell_price = best_ask - 1 if best_ask else fair + 8
         if buy_price >= sell_price:
-            buy_price = fair - 3
-            sell_price = fair + 3
+            buy_price = fair - 4
+            sell_price = fair + 4
         if passive_buy > 0:
             orders.append(Order(product, buy_price, passive_buy))
         if passive_sell > 0:
             orders.append(Order(product, sell_price, -passive_sell))
+        return orders
+
+    def trade_velvet_mm(self, state: TradingState, projected_positions: Dict[str, int],
+                        mid: float) -> List[Order]:
+        """Velvetfruit market-making: capture the ~5pt spread with inventory skew."""
+        if mid is None:
+            return []
+        depth = state.order_depths.get(self.VELVET)
+        if depth is None:
+            return []
+        pos = projected_positions.get(self.VELVET, 0)
+        limit = 100
+        edge = 2
+        skew = int((pos / limit) * edge)
+        buy_p = int(mid - edge - skew)
+        sell_p = int(mid + edge - skew)
+        best_bid = max(depth.buy_orders) if depth.buy_orders else None
+        best_ask = min(depth.sell_orders) if depth.sell_orders else None
+        # Don't post worse than existing market
+        if best_bid:
+            buy_p = max(buy_p, best_bid)
+        if best_ask:
+            sell_p = min(sell_p, best_ask)
+        orders: List[Order] = []
+        if buy_p < sell_p:
+            if pos < limit:
+                orders.append(Order(self.VELVET, buy_p, min(10, limit - pos)))
+            if pos > -limit:
+                orders.append(Order(self.VELVET, sell_p, -min(10, limit + pos)))
+        projected_positions[self.VELVET] = pos
         return orders
 
     def flatten_active_vouchers(
