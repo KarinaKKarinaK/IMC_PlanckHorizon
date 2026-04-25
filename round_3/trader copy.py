@@ -131,10 +131,10 @@ class Trader:
                 if orders:
                     result[symbol] = orders
 
-            # Velvetfruit trend-following: take all asks
-            vf_orders = self.trade_velvet_trend(state, projected_positions, velvet_mid, limit=200)
-            if vf_orders:
-                result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
+            # Velvetfruit passive market-making only (trend follow hurts days 0-1)
+            velvet_mm = self.trade_velvet_mm(state, projected_positions, velvet_mid)
+            if velvet_mm:
+                result[self.VELVET] = result.get(self.VELVET, []) + velvet_mm
 
             hedge_orders = self.hedge_velvet_delta(
                 state, projected_positions, velvet_mid, option_deltas

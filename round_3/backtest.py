@@ -18,7 +18,7 @@ from pathlib import Path
 
 R3_DATA = Path(__file__).parent / "ROUND_3"
 R1_DATA = Path(__file__).parent.parent / "ROUND1_Dataset"
-COMPETITION_MAX_TS = 999_900
+COMPETITION_MAX_TS = 99_900
 
 POSITION_LIMITS: dict[str, int] = {
     "HYDROGEL_PACK": 200,
