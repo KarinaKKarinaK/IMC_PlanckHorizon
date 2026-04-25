@@ -45,9 +45,9 @@ class Trader:
     }
     ACTIVE_VOUCHERS = {"VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400"}
     VOUCHER_TRADE_CAP = 300
-    FLATTEN_AFTER_TIMESTAMP = 65_000
+    FLATTEN_AFTER_TIMESTAMP = 64_700
 
-    HYDROGEL_FAIR = 9952
+    HYDROGEL_FAIR = 9954
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
 
@@ -66,9 +66,9 @@ class Trader:
         "VEV_4500": 2.0,
         "VEV_5000": 2.0,
         "VEV_5100": 1.5,
-        "VEV_5200": 2.0,
+        "VEV_5200": 1.0,
         "VEV_5300": 3.0,
-        "VEV_5400": 2.0,
+        "VEV_5400": 2.8,
         "VEV_5500": 1.5,
         "VEV_6000": 1.0,
         "VEV_6500": 1.0,
@@ -170,7 +170,7 @@ class Trader:
 
         # Aggressive fills only when very mispriced
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 3:
+            if ask > fair - 5:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -180,7 +180,7 @@ class Trader:
 
         if pos == projected_positions.get(symbol, 0):
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 3:
+                if bid < fair + 17:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -215,7 +215,7 @@ class Trader:
         limit = self.LIMITS[symbol]
 
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 3:
+            if ask > fair - 5:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -225,7 +225,7 @@ class Trader:
 
         if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 3:
+                if bid < fair + 17:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -237,12 +237,12 @@ class Trader:
         buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
         sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
         if start_pos + buy_ordered < limit:
-            bid = fair - 5
-            qty = min(12, limit - start_pos - buy_ordered)
+            bid = fair - 8
+            qty = min(10, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
         if start_pos - sell_ordered > -limit:
-            ask = fair + 6
-            qty = min(12, limit + start_pos - sell_ordered)
+            ask = fair + 19
+            qty = min(7, limit + start_pos - sell_ordered)
             orders.append(Order(symbol, ask, -qty))
 
         projected_positions[symbol] = pos
@@ -300,7 +300,7 @@ class Trader:
                 pos -= qty
 
         if fair > 2.0:
-            inventory_skew = (start_pos / limit) * edge
+            inventory_skew = 0.4 * (start_pos / limit) * edge
             quote_fair = fair - inventory_skew
             bid_quote = max(0, int(math.floor(quote_fair - edge)))
             ask_quote = max(1, int(math.ceil(quote_fair + edge)))
