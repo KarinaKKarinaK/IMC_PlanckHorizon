@@ -43,8 +43,8 @@ class Trader:
         VELVET: 200,
         **{voucher: 300 for voucher in VOUCHERS},
     }
-    ACTIVE_VOUCHERS = {"VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400"}
-    VOUCHER_TRADE_CAP = 300
+    ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_6000", "VEV_6500"}
+    VOUCHER_TRADE_CAP = 400
     FLATTEN_AFTER_TIMESTAMP = 64_700
 
     HYDROGEL_FAIR = 9954
@@ -55,22 +55,22 @@ class Trader:
     # implied_vol ~= a + b*m + c*m^2, where m = ln(K / S) / sqrt(T).
     # This keeps the day-3 bot adaptive to the current underlying level.
     VOL_A = 0.23074744
-    VOL_B = 0.00240147
-    VOL_C = 0.02
+    VOL_B = 0.002
+    VOL_C = 0.024
 
     # Edge floors: lowered for active OTM strikes to capture more fills.
     # Market edge at competition start is ~$17/$11/$5.7 for 5300/5400/5500,
     # so even at floor=1.5 the bot only trades when clearly mispriced.
     OPTION_EDGE_FLOOR = {
-        "VEV_4000": 2.0,
-        "VEV_4500": 2.0,
+        "VEV_4000": 0.5,
+        "VEV_4500": 0.5,
         "VEV_5000": 2.0,
-        "VEV_5100": 1.5,
-        "VEV_5200": 1.0,
-        "VEV_5300": 3.0,
+        "VEV_5100": 2.0,
+        "VEV_5200": 2.8,
+        "VEV_5300": 2.8,
         "VEV_5400": 2.8,
-        "VEV_5500": 1.5,
-        "VEV_6000": 1.0,
+        "VEV_5500": 3.0,
+        "VEV_6000": 0.5,
         "VEV_6500": 1.0,
     }
 
@@ -193,9 +193,9 @@ class Trader:
         sell_ordered = -sum(o.quantity for o in orders if o.quantity < 0)
         start_pos = projected_positions.get(symbol, 0)
         if start_pos + buy_ordered < limit:
-            orders.append(Order(symbol, fair, min(3, limit - start_pos - buy_ordered)))
+            orders.append(Order(symbol, fair, min(5, limit - start_pos - buy_ordered)))
         if start_pos - sell_ordered > -limit:
-            orders.append(Order(symbol, fair, -min(3, limit + start_pos - sell_ordered)))
+            orders.append(Order(symbol, fair, -min(5, limit + start_pos - sell_ordered)))
 
         projected_positions[symbol] = pos
         return orders
@@ -203,6 +203,8 @@ class Trader:
     def trade_hydrogel(
         self, state: TradingState, projected_positions: Dict[str, int]
     ) -> List[Order]:
+        if getattr(state, "timestamp", 0) < 16200:
+            return []
         symbol = self.HYDROGEL
         depth = state.order_depths.get(symbol)
         if depth is None:
@@ -241,8 +243,8 @@ class Trader:
             qty = min(10, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
         if start_pos - sell_ordered > -limit:
-            ask = fair + 19
-            qty = min(7, limit + start_pos - sell_ordered)
+            ask = fair + 20
+            qty = min(14, limit + start_pos - sell_ordered)
             orders.append(Order(symbol, ask, -qty))
 
         projected_positions[symbol] = pos
@@ -270,7 +272,7 @@ class Trader:
         edge = max(
             self.OPTION_EDGE_FLOOR.get(symbol, 2.0),
             0.45 * spread,
-            0.012 * max(fair, 1.0),
+            0.001 * max(fair, 1.0),
         )
 
         for ask, volume in sorted(depth.sell_orders.items()):
@@ -312,10 +314,10 @@ class Trader:
                 buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
                 sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
                 if start_pos + buy_ordered < limit:
-                    quote_qty = min(40, limit - start_pos - buy_ordered)
+                    quote_qty = min(60, limit - start_pos - buy_ordered)
                     orders.append(Order(symbol, bid_quote, quote_qty))
                 if start_pos - sell_ordered > -limit:
-                    quote_qty = min(40, limit + start_pos - sell_ordered)
+                    quote_qty = min(60, limit + start_pos - sell_ordered)
                     orders.append(Order(symbol, ask_quote, -quote_qty))
 
         projected_positions[symbol] = pos
