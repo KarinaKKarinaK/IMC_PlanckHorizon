@@ -112,7 +112,7 @@ class Trader:
                 trader_data = json.dumps({"strategy": "r3_voucher_timed_flatten"})
                 return result, 0, trader_data
 
-        # Hydrogel runs before flatten time too
+        # Hydrogel market-making
         if self.HYDROGEL_ENABLED:
             hydrogel_orders = self.trade_hydrogel(state, projected_positions)
             if hydrogel_orders:
@@ -410,12 +410,12 @@ class Trader:
         buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
         sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
         if start_pos + buy_ordered < limit:
-            bid = fair - 8
-            qty = min(15, limit - start_pos - buy_ordered)
+            bid = fair - 11
+            qty = min(8, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
             # Second buy tier at better price
             bid2 = fair - 15
-            qty2 = min(20, limit - start_pos - buy_ordered - qty)
+            qty2 = min(10, limit - start_pos - buy_ordered - qty)
             if qty2 > 0:
                 orders.append(Order(symbol, bid2, qty2))
             # Third buy tier
@@ -425,11 +425,11 @@ class Trader:
                 orders.append(Order(symbol, bid3, qty3))
         if start_pos - sell_ordered > -limit:
             ask = fair + 28
-            qty = min(15, limit + start_pos - sell_ordered)
+            qty = min(13, limit + start_pos - sell_ordered)
             orders.append(Order(symbol, ask, -qty))
             # Second tier sell at better price for more fills
             ask2 = fair + 30
-            qty2 = min(40, limit + start_pos - sell_ordered - qty)
+            qty2 = min(50, limit + start_pos - sell_ordered - qty)
             if qty2 > 0:
                 orders.append(Order(symbol, ask2, -qty2))
 
