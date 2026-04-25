@@ -47,7 +47,7 @@ class Trader:
     VOUCHER_TRADE_CAP = 400
     FLATTEN_AFTER_TIMESTAMP = 64_700
 
-    HYDROGEL_FAIR = 9957
+    HYDROGEL_FAIR = 9955
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
 
@@ -341,7 +341,7 @@ class Trader:
 
         # Aggressive fills only when very mispriced
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 5:
+            if ask > fair - 6:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -351,7 +351,7 @@ class Trader:
 
         if pos == projected_positions.get(symbol, 0):
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 50:
+                if bid < fair + 55:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -388,7 +388,7 @@ class Trader:
         limit = self.LIMITS[symbol]
 
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 5:
+            if ask > fair - 6:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -398,7 +398,7 @@ class Trader:
 
         if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 50:
+                if bid < fair + 55:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
@@ -414,7 +414,7 @@ class Trader:
             qty = min(15, limit - start_pos - buy_ordered)
             orders.append(Order(symbol, bid, qty))
             # Second buy tier at better price
-            bid2 = fair - 10
+            bid2 = fair - 15
             qty2 = min(20, limit - start_pos - buy_ordered - qty)
             if qty2 > 0:
                 orders.append(Order(symbol, bid2, qty2))
@@ -424,8 +424,8 @@ class Trader:
             if qty3 > 0:
                 orders.append(Order(symbol, bid3, qty3))
         if start_pos - sell_ordered > -limit:
-            ask = fair + 25
-            qty = min(22, limit + start_pos - sell_ordered)
+            ask = fair + 28
+            qty = min(15, limit + start_pos - sell_ordered)
             orders.append(Order(symbol, ask, -qty))
             # Second tier sell at better price for more fills
             ask2 = fair + 30
