@@ -43,14 +43,15 @@ class Trader:
         VELVET: 200,
         **{voucher: 300 for voucher in VOUCHERS},
     }
-    ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_5500", "VEV_6000", "VEV_6500"}
+    ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_6000", "VEV_6500"}
     VOUCHER_TRADE_CAP = 400
 
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
     HG_EMA_ALPHA = 0.005  # Slow EMA for mean tracking
+    HG_DRIFT_ALPHA = 0.0007  # Fair value drift rate toward current mid
     VF_EMA_ALPHA = 0.002  # Very slow EMA for VF mean tracking
-    VF_MR_THRESH = 6      # VF deviation threshold for crossing trades
+    VF_MR_THRESH = 7      # VF deviation threshold for crossing trades
 
     # Historical fit from days 0, 1 and 2:
     # implied_vol ~= a + b*m + c*m^2, where m = ln(K / S) / sqrt(T).
@@ -412,10 +413,11 @@ class Trader:
         if mid is None:
             return []
 
-        # Adaptive fair: anchor at first observed mid - 25
-        # Replicates the profitable asymmetry (buys on dips, sells near mean)
+        # Adaptive fair: anchor at first observed mid, drift toward current mid
         if "hg_fair" not in td:
-            td["hg_fair"] = mid - 25
+            td["hg_fair"] = mid - 35
+        else:
+            td["hg_fair"] = td["hg_fair"] * (1 - self.HG_DRIFT_ALPHA) + (mid - 35) * self.HG_DRIFT_ALPHA
         fair = int(td["hg_fair"])
 
         # Don't trade during warmup
@@ -429,7 +431,7 @@ class Trader:
 
         # Aggressive buys: take asks significantly below fair
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 6:
+            if ask > fair - 8:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -440,7 +442,7 @@ class Trader:
         # Aggressive sells: hit bids well above fair
         if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 55:
+                if bid < fair + 45:
                     break
                 qty = min(volume, limit + pos)
                 if qty <= 0:
