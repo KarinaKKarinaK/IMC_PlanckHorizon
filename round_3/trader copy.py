@@ -415,7 +415,7 @@ class Trader:
         # Set adaptive fair from first observation: fair = first_mid - 48
         # HG starts high and mean-reverts down; low anchor captures the asymmetry.
         if "hg_fair" not in td:
-            td["hg_fair"] = mid - 48
+            td["hg_fair"] = mid - 52
         fair = td["hg_fair"]
 
         # Don't trade during warmup
