@@ -425,9 +425,9 @@ class Trader:
             orders.append(Order(symbol, ask, qty))
             pos += qty
 
-        # Sell when bids are high vs fair (bid >= fair + 30) - builds short or reduces long
+        # Sell when bids are high vs fair (bid >= fair + 50) - builds short or reduces long
         for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-            if bid < fair + 30:
+            if bid < fair + 50:
                 break
             qty = min(volume, min(50, limit + pos))
             if qty <= 0:
