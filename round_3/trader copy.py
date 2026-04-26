@@ -289,16 +289,28 @@ class Trader:
         best_ask = min(depth.sell_orders.keys()) if depth.sell_orders else None
         best_bid = max(depth.buy_orders.keys()) if depth.buy_orders else None
 
-        if dev < -self.VF_MR_THRESH and best_ask is not None and pos < limit:
-            qty = min(200, limit - pos)
-            if qty > 0:
-                orders.append(Order(self.VELVET, best_ask, qty))
-                pos += qty
-        elif dev > self.VF_MR_THRESH and best_bid is not None and pos > -limit:
-            qty = min(200, limit + pos)
-            if qty > 0:
-                orders.append(Order(self.VELVET, best_bid, -qty))
-                pos -= qty
+        if dev < -self.VF_MR_THRESH and pos < limit:
+            # Buy at all ask levels to fill more
+            remaining = limit - pos
+            for ask_p in sorted(depth.sell_orders.keys()):
+                if remaining <= 0:
+                    break
+                qty = min(-depth.sell_orders[ask_p], remaining)
+                if qty > 0:
+                    orders.append(Order(self.VELVET, ask_p, qty))
+                    pos += qty
+                    remaining -= qty
+        elif dev > self.VF_MR_THRESH and pos > -limit:
+            # Sell at all bid levels to fill more
+            remaining = limit + pos
+            for bid_p in sorted(depth.buy_orders.keys(), reverse=True):
+                if remaining <= 0:
+                    break
+                qty = min(depth.buy_orders[bid_p], remaining)
+                if qty > 0:
+                    orders.append(Order(self.VELVET, bid_p, -qty))
+                    pos -= qty
+                    remaining -= qty
 
         projected_positions[self.VELVET] = pos
         return orders
