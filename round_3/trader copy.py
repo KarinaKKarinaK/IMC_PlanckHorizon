@@ -260,54 +260,29 @@ class Trader:
 
     def trade_velvet_mm(self, state: TradingState, projected_positions: Dict[str, int],
                         mid: float) -> List[Order]:
-        """Velvetfruit market-making using LOB micro-price and OBI signal.
-        
-        From paper 2504.13521v2: use volume imbalance to predict next price direction.
-        OBI = (bid_vol - ask_vol) / (bid_vol + ask_vol)
-        OBI > 0 → price going UP → lean short (post smaller bid, larger ask)
-        OBI < 0 → price going DOWN → lean long (post larger bid, smaller ask)
-        Micro-price used as center instead of naive mid-price.
+        """Velvetfruit: sell at bid to build short position (short bias).
+        VF tends to decline in the first 10% of the day.
         """
         if mid is None:
             return []
         depth = state.order_depths.get(self.VELVET)
-        if depth is None:
+        if depth is None or not depth.buy_orders:
             return []
         pos = projected_positions.get(self.VELVET, 0)
         limit = 200
-        best_bid = max(depth.buy_orders) if depth.buy_orders else int(mid - 3)
-        best_ask = min(depth.sell_orders) if depth.sell_orders else int(mid + 3)
-        
-        # LOB micro-price (better center than naive mid)
-        if depth.buy_orders and depth.sell_orders:
-            bv = depth.buy_orders[best_bid]
-            av = -depth.sell_orders[best_ask]
-            tv = bv + av
-            micro = best_bid + (best_ask - best_bid) * bv / tv if tv > 0 else mid
-            # OBI signal: positive = buying pressure = price going up
-            obi = (bv - av) / tv if tv > 0 else 0.0
-        else:
-            micro = mid
-            obi = 0.0
-        
-        # Inventory + OBI combined skew
-        inv_skew = int((pos / limit) * 2)
-        obi_skew = int(obi * 2)  # lean against imbalance (contrarian)
-        total_skew = inv_skew + obi_skew
-        
-        buy_p = best_bid + 1 - total_skew
-        sell_p = best_ask - 1 - total_skew
-        if buy_p >= sell_p:
-            buy_p = int(micro - 1)
-            sell_p = int(micro + 1)
-        if buy_p >= sell_p:
-            return []
-        
+
         orders: List[Order] = []
-        if pos < limit:
-            orders.append(Order(self.VELVET, buy_p, min(30, limit - pos)))
-        if pos > -limit:
-            orders.append(Order(self.VELVET, sell_p, -min(30, limit + pos)))
+        best_bid = max(depth.buy_orders)
+
+        # Only build short position early, then hold
+        ts = getattr(state, "timestamp", 0)
+        if ts < 30000 and pos > -limit:
+            # Sell at best_bid to go short
+            sell_qty = min(200, limit + pos)
+            if sell_qty > 0:
+                orders.append(Order(self.VELVET, best_bid, -sell_qty))
+                pos -= sell_qty
+
         projected_positions[self.VELVET] = pos
         return orders
 
