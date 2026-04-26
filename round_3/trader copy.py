@@ -45,11 +45,12 @@ class Trader:
     }
     ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_6000", "VEV_6500"}
     VOUCHER_TRADE_CAP = 400
-    FLATTEN_AFTER_TIMESTAMP = 64_700
 
-    HYDROGEL_FAIR = 9955
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
+    HG_EMA_ALPHA = 0.005  # Slow EMA for mean tracking
+    VF_EMA_ALPHA = 0.02   # VF mean-reversion EMA
+    VF_MR_THRESH = 6      # VF deviation threshold for crossing trades
 
     # Historical fit from days 0, 1 and 2:
     # implied_vol ~= a + b*m + c*m^2, where m = ln(K / S) / sqrt(T).
@@ -99,22 +100,27 @@ class Trader:
 
         velvet_mid = self.mid_price(state.order_depths.get(self.VELVET))
         option_deltas: Dict[str, float] = {}
+        flatten_ts = int(0.65 * 99_900)
         if velvet_mid is not None:
-            if getattr(state, "timestamp", 0) >= self.FLATTEN_AFTER_TIMESTAMP:
+            if getattr(state, "timestamp", 0) >= flatten_ts:
                 flatten_orders = self.flatten_active_vouchers(state, projected_positions)
                 if flatten_orders:
                     result.update(flatten_orders)
                 # Hydrogel still runs after voucher flatten
                 if self.HYDROGEL_ENABLED:
-                    hydrogel_orders = self.trade_hydrogel(state, projected_positions)
+                    hydrogel_orders = self.trade_hydrogel(state, projected_positions, td)
                     if hydrogel_orders:
                         result[self.HYDROGEL] = hydrogel_orders
-                trader_data = json.dumps({"strategy": "r3_voucher_timed_flatten"})
-                return result, 0, trader_data
+                # VF mean-reversion continues during flatten
+                vf_orders = self.trade_velvet_mm(state, projected_positions, velvet_mid, td)
+                if vf_orders:
+                    result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
+                td["strategy"] = "r3_voucher_timed_flatten"
+                return result, 0, json.dumps(td)
 
         # Hydrogel market-making
         if self.HYDROGEL_ENABLED:
-            hydrogel_orders = self.trade_hydrogel(state, projected_positions)
+            hydrogel_orders = self.trade_hydrogel(state, projected_positions, td)
             if hydrogel_orders:
                 result[self.HYDROGEL] = hydrogel_orders
 
@@ -132,7 +138,7 @@ class Trader:
                     result[symbol] = orders
 
             # Velvetfruit market-making (trend-following disabled - VF doesn't trend in first 10%)
-            vf_orders = self.trade_velvet_mm(state, projected_positions, velvet_mid)
+            vf_orders = self.trade_velvet_mm(state, projected_positions, velvet_mid, td)
             if vf_orders:
                 result[self.VELVET] = result.get(self.VELVET, []) + vf_orders
 
@@ -259,28 +265,40 @@ class Trader:
         return orders
 
     def trade_velvet_mm(self, state: TradingState, projected_positions: Dict[str, int],
-                        mid: float) -> List[Order]:
-        """Velvetfruit: sell at bid to build short position (short bias).
-        VF tends to decline in the first 10% of the day.
+                        mid: float, td: dict = None) -> List[Order]:
+        """Velvetfruit: mean-reversion using EMA deviation.
+        Buy at best_ask when mid < EMA - thresh (crossing order).
+        Sell at best_bid when mid > EMA + thresh (crossing order).
         """
-        if mid is None:
+        if mid is None or td is None:
             return []
         depth = state.order_depths.get(self.VELVET)
-        if depth is None or not depth.buy_orders:
+        if depth is None:
             return []
         pos = projected_positions.get(self.VELVET, 0)
         limit = 200
 
-        orders: List[Order] = []
-        best_bid = max(depth.buy_orders)
+        # Update VF EMA
+        vf_ema = td.get("vf_ema", mid)
+        vf_ema = vf_ema * (1 - self.VF_EMA_ALPHA) + mid * self.VF_EMA_ALPHA
+        td["vf_ema"] = vf_ema
 
-        # Build short position at the very start for best price
-        ts = getattr(state, "timestamp", 0)
-        if ts <= 500 and pos > -limit:
-            sell_qty = min(200, limit + pos)
-            if sell_qty > 0:
-                orders.append(Order(self.VELVET, best_bid, -sell_qty))
-                pos -= sell_qty
+        orders: List[Order] = []
+        dev = mid - vf_ema
+
+        best_ask = min(depth.sell_orders.keys()) if depth.sell_orders else None
+        best_bid = max(depth.buy_orders.keys()) if depth.buy_orders else None
+
+        if dev < -self.VF_MR_THRESH and best_ask is not None and pos < limit:
+            qty = min(200, limit - pos)
+            if qty > 0:
+                orders.append(Order(self.VELVET, best_ask, qty))
+                pos += qty
+        elif dev > self.VF_MR_THRESH and best_bid is not None and pos > -limit:
+            qty = min(200, limit + pos)
+            if qty > 0:
+                orders.append(Order(self.VELVET, best_bid, -qty))
+                pos -= qty
 
         projected_positions[self.VELVET] = pos
         return orders
@@ -369,23 +387,37 @@ class Trader:
         return orders
 
     def trade_hydrogel(
-        self, state: TradingState, projected_positions: Dict[str, int]
+        self, state: TradingState, projected_positions: Dict[str, int], td: dict = None
     ) -> List[Order]:
-        if getattr(state, "timestamp", 0) < 16200:
-            return []
+        if td is None:
+            td = {}
         symbol = self.HYDROGEL
         depth = state.order_depths.get(symbol)
         if depth is None:
             return []
 
+        mid = self.mid_price(depth)
+        if mid is None:
+            return []
+
+        # Set adaptive fair from first observation: fair = first_mid - 48
+        # HG starts high and mean-reverts down; low anchor captures the asymmetry.
+        if "hg_fair" not in td:
+            td["hg_fair"] = mid - 48
+        fair = td["hg_fair"]
+
+        # Don't trade during warmup
+        if getattr(state, "timestamp", 0) < 16200:
+            return []
+
         orders: List[Order] = []
-        fair = self.HYDROGEL_FAIR
         start_pos = projected_positions.get(symbol, 0)
         pos = start_pos
         limit = self.LIMITS[symbol]
 
+        # Buy when asks are cheap vs fair (ask <= fair - 10)
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 6:
+            if ask > fair - 10:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -393,47 +425,29 @@ class Trader:
             orders.append(Order(symbol, ask, qty))
             pos += qty
 
+        # Sell when bids are very high vs fair (bid >= fair + 55)
         if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
                 if bid < fair + 55:
                     break
-                qty = min(volume, limit + pos)
+                qty = min(volume, min(50, limit + pos))
                 if qty <= 0:
                     break
                 orders.append(Order(symbol, bid, -qty))
                 pos -= qty
 
-        # Small passive inventory-reducing quotes around the long-run value.
-        buy_ordered = sum(order.quantity for order in orders if order.quantity > 0)
-        sell_ordered = -sum(order.quantity for order in orders if order.quantity < 0)
-        if start_pos + buy_ordered < limit:
-            bid = fair - 14
-            qty = min(10, limit - start_pos - buy_ordered)
-            orders.append(Order(symbol, bid, qty))
-            # Second buy tier at better price
-            bid2 = fair - 15
-            qty2 = min(10, limit - start_pos - buy_ordered - qty)
-            if qty2 > 0:
-                orders.append(Order(symbol, bid2, qty2))
-            # Third buy tier
-            bid3 = fair - 16
-            qty3 = min(25, limit - start_pos - buy_ordered - qty - qty2)
-            if qty3 > 0:
-                orders.append(Order(symbol, bid3, qty3))
-        if start_pos - sell_ordered > -limit:
-            remaining_sell = limit + start_pos - sell_ordered
-            ask = fair + 28
-            qty = min(5, remaining_sell)
-            orders.append(Order(symbol, ask, -qty))
-            remaining_sell -= qty
-            if remaining_sell > 0:
-                ask2 = fair + 29
-                qty2 = min(8, remaining_sell)
-                orders.append(Order(symbol, ask2, -qty2))
-                remaining_sell -= qty2
-            if remaining_sell > 0:
-                ask3 = fair + 30
-                orders.append(Order(symbol, ask3, -remaining_sell))
+        # Inventory reduction: sell down heavy long at moderate premium
+        if pos == start_pos and start_pos > 60:
+            total_sell_cap = min(start_pos - 40, 160)
+            for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
+                if bid < fair + 23 or total_sell_cap <= 0:
+                    break
+                qty = min(volume, min(total_sell_cap, limit + pos))
+                if qty <= 0:
+                    break
+                orders.append(Order(symbol, bid, -qty))
+                pos -= qty
+                total_sell_cap -= qty
 
         projected_positions[symbol] = pos
         return orders
