@@ -421,14 +421,19 @@ class Trader:
             if qty3 > 0:
                 orders.append(Order(symbol, bid3, qty3))
         if start_pos - sell_ordered > -limit:
+            remaining_sell = limit + start_pos - sell_ordered
             ask = fair + 28
-            qty = min(13, limit + start_pos - sell_ordered)
+            qty = min(5, remaining_sell)
             orders.append(Order(symbol, ask, -qty))
-            # Second tier sell at better price for more fills
-            ask2 = fair + 30
-            qty2 = min(50, limit + start_pos - sell_ordered - qty)
-            if qty2 > 0:
+            remaining_sell -= qty
+            if remaining_sell > 0:
+                ask2 = fair + 29
+                qty2 = min(8, remaining_sell)
                 orders.append(Order(symbol, ask2, -qty2))
+                remaining_sell -= qty2
+            if remaining_sell > 0:
+                ask3 = fair + 30
+                orders.append(Order(symbol, ask3, -remaining_sell))
 
         projected_positions[symbol] = pos
         return orders
