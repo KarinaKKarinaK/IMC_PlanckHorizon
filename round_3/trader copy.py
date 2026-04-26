@@ -49,7 +49,7 @@ class Trader:
     HYDROGEL_LIMIT = 200
     HYDROGEL_ENABLED = True
     HG_EMA_ALPHA = 0.005  # Slow EMA for mean tracking
-    VF_EMA_ALPHA = 0.02   # VF mean-reversion EMA
+    VF_EMA_ALPHA = 0.002  # Very slow EMA for VF mean tracking
     VF_MR_THRESH = 6      # VF deviation threshold for crossing trades
 
     # Historical fit from days 0, 1 and 2:
@@ -412,11 +412,11 @@ class Trader:
         if mid is None:
             return []
 
-        # Set adaptive fair from first observation: fair = first_mid - 48
-        # HG starts high and mean-reverts down; low anchor captures the asymmetry.
+        # Adaptive fair: anchor at first observed mid - 25
+        # Replicates the profitable asymmetry (buys on dips, sells near mean)
         if "hg_fair" not in td:
-            td["hg_fair"] = mid - 52
-        fair = td["hg_fair"]
+            td["hg_fair"] = mid - 25
+        fair = int(td["hg_fair"])
 
         # Don't trade during warmup
         if getattr(state, "timestamp", 0) < 16200:
@@ -427,9 +427,9 @@ class Trader:
         pos = start_pos
         limit = self.LIMITS[symbol]
 
-        # Buy when asks are cheap vs fair (ask <= fair - 10)
+        # Aggressive buys: take asks significantly below fair
         for ask, volume in sorted(depth.sell_orders.items()):
-            if ask > fair - 10:
+            if ask > fair - 6:
                 break
             qty = min(-volume, limit - pos)
             if qty <= 0:
@@ -437,30 +437,34 @@ class Trader:
             orders.append(Order(symbol, ask, qty))
             pos += qty
 
-        # Sell when bids are high vs fair (bid >= fair + 45) - builds short or reduces long
-        for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-            if bid < fair + 53:
-                break
-            qty = min(volume, limit + pos)
-            if qty <= 0:
-                break
-            orders.append(Order(symbol, bid, -qty))
-            pos -= qty
-
-        # Inventory reduction: sell down heavy long at moderate premium
-        if start_pos > 20:
-            total_sell_cap = min(start_pos, 200)
-            sold_already = start_pos - pos
-            total_sell_cap -= sold_already
+        # Aggressive sells: hit bids well above fair
+        if pos == start_pos:
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 25 or total_sell_cap <= 0:
+                if bid < fair + 55:
                     break
-                qty = min(volume, min(total_sell_cap, limit + pos))
+                qty = min(volume, limit + pos)
                 if qty <= 0:
                     break
                 orders.append(Order(symbol, bid, -qty))
                 pos -= qty
-                total_sell_cap -= qty
+
+        # Passive multi-tier quotes at levels market reaches during mean-reversion
+        buy_ordered = sum(o.quantity for o in orders if o.quantity > 0)
+        sell_ordered = -sum(o.quantity for o in orders if o.quantity < 0)
+        if start_pos + buy_ordered < limit:
+            for offset, size in [(14, 10), (15, 10), (16, 25)]:
+                remaining = limit - start_pos - buy_ordered
+                qty = min(size, remaining)
+                if qty > 0:
+                    orders.append(Order(symbol, fair - offset, qty))
+                    buy_ordered += qty
+        if start_pos - sell_ordered > -limit:
+            for offset, size in [(28, 13), (30, 50)]:
+                remaining = limit + start_pos - sell_ordered
+                qty = min(size, remaining)
+                if qty > 0:
+                    orders.append(Order(symbol, fair + offset, -qty))
+                    sell_ordered += qty
 
         projected_positions[symbol] = pos
         return orders
