@@ -274,10 +274,9 @@ class Trader:
         orders: List[Order] = []
         best_bid = max(depth.buy_orders)
 
-        # Only build short position early, then hold
+        # Build short position at the very start for best price
         ts = getattr(state, "timestamp", 0)
-        if ts < 30000 and pos > -limit:
-            # Sell at best_bid to go short
+        if ts <= 500 and pos > -limit:
             sell_qty = min(200, limit + pos)
             if sell_qty > 0:
                 orders.append(Order(self.VELVET, best_bid, -sell_qty))
