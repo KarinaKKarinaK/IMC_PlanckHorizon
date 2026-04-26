@@ -425,20 +425,21 @@ class Trader:
             orders.append(Order(symbol, ask, qty))
             pos += qty
 
-        # Sell when bids are very high vs fair (bid >= fair + 55)
-        if pos == start_pos:
-            for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 55:
-                    break
-                qty = min(volume, min(50, limit + pos))
-                if qty <= 0:
-                    break
-                orders.append(Order(symbol, bid, -qty))
-                pos -= qty
+        # Sell when bids are high vs fair (bid >= fair + 30) - builds short or reduces long
+        for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
+            if bid < fair + 30:
+                break
+            qty = min(volume, min(50, limit + pos))
+            if qty <= 0:
+                break
+            orders.append(Order(symbol, bid, -qty))
+            pos -= qty
 
         # Inventory reduction: sell down heavy long at moderate premium
-        if pos == start_pos and start_pos > 60:
+        if start_pos > 60:
             total_sell_cap = min(start_pos - 40, 160)
+            sold_already = start_pos - pos
+            total_sell_cap -= sold_already
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
                 if bid < fair + 23 or total_sell_cap <= 0:
                     break
