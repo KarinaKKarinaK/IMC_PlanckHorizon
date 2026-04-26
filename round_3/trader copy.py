@@ -43,7 +43,7 @@ class Trader:
         VELVET: 200,
         **{voucher: 300 for voucher in VOUCHERS},
     }
-    ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_6000", "VEV_6500"}
+    ACTIVE_VOUCHERS = {"VEV_4000", "VEV_4500", "VEV_5100", "VEV_5200", "VEV_5300", "VEV_5400", "VEV_5500", "VEV_6000", "VEV_6500"}
     VOUCHER_TRADE_CAP = 400
 
     HYDROGEL_LIMIT = 200
