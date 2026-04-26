@@ -448,12 +448,12 @@ class Trader:
             pos -= qty
 
         # Inventory reduction: sell down heavy long at moderate premium
-        if start_pos > 60:
-            total_sell_cap = min(start_pos - 40, 160)
+        if start_pos > 40:
+            total_sell_cap = min(start_pos - 20, 180)
             sold_already = start_pos - pos
             total_sell_cap -= sold_already
             for bid, volume in sorted(depth.buy_orders.items(), reverse=True):
-                if bid < fair + 23 or total_sell_cap <= 0:
+                if bid < fair + 25 or total_sell_cap <= 0:
                     break
                 qty = min(volume, min(total_sell_cap, limit + pos))
                 if qty <= 0:
