@@ -1,6 +1,0 @@
-commit	pnl	status	description
-baseline	130319.00	keep	Day0=129553 Day1=120003 Day2=141401
-exp1_combined	112977.00	revert	Adaptive HG + VF EMA filter - worse on all days
-exp2_hg_ema	127191.33	revert	Adaptive HG EMA 0.998 - Day2 dropped 9K
-exp3_vf_ema_filter	116104.67	revert	VF EMA filter - badly hurts all days
-exp7_fix_td_flatten	130057.67	revert	Fix td loss in flatten - slightly worse

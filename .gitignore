@@ -1,2 +1,25 @@
-.claude
-__pycache__
+# data — large CSV / market data, kept locally only
+**/data/
+
+# python
+__pycache__/
+*.pyc
+*.pyo
+.python-version
+.venv/
+venv/
+
+# vendored / external repos
+autoresearch/
+
+# editor / OS
+.DS_Store
+.idea/
+.vscode/
+.claude/
+
+# vercel
+.vercel/
+
+# logs
+*.log

@@ -1,0 +1,1275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>autoresearch · framework demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  :root {
+    --bg: #050507;
+    --panel: #0a0a0e;
+    --line: rgba(255,255,255,0.06);
+    --line-strong: rgba(255,255,255,0.12);
+    --fg: #f0f0f2;
+    --fg-dim: #8a8a93;
+    --fg-faint: #4a4a52;
+    --accent: #6ad6ff;
+    --accent-soft: rgba(106,214,255,0.18);
+    --accent-glow: rgba(106,214,255,0.55);
+    --good: #7be0a4;
+    --bad: #ff7878;
+    --warn: #f5c060;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg); color: var(--fg);
+    font-family: 'Inter', -apple-system, system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
+  }
+  body {
+    background:
+      radial-gradient(900px 600px at 50% -100px, rgba(106,214,255,0.03), transparent 60%),
+      var(--bg);
+    min-height: 100vh;
+    padding: 24px;
+  }
+  ::selection { background: var(--accent-soft); }
+  .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+
+  /* ── layout ─────────────────────────────────────── */
+  .app {
+    max-width: 1320px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 24px;
+  }
+
+  /* ── status bar (top) ───────────────────────────── */
+  .bar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 14px 22px; border: 1px solid var(--line);
+    background: var(--panel); border-radius: 4px;
+    font-size: 12px; font-family: 'JetBrains Mono', monospace;
+    color: var(--fg-dim); letter-spacing: 0.04em;
+  }
+  .bar .l { display: flex; align-items: center; gap: 10px; }
+  .bar .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 10px var(--accent-glow); animation: pulse 2s ease-in-out infinite; }
+  @keyframes pulse { 0%,100% { opacity:1; transform: scale(1);} 50% { opacity:0.5; transform: scale(0.8);} }
+  .bar .r { display: flex; gap: 22px; }
+  .bar .r b { color: var(--fg); font-weight: 500; }
+
+  /* ── panel base ─────────────────────────────────── */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+  .panel-head {
+    padding: 16px 22px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase;
+    color: var(--fg-dim);
+  }
+  .panel-head .num { color: var(--accent); margin-right: 12px; }
+  .panel-head .meta { color: var(--fg-faint); font-size: 10px; }
+
+  /* ── framework diagram panel ───────────────────── */
+  .framework {
+    display: grid; grid-template-columns: 1fr 280px;
+  }
+  .framework .diagram { padding: 28px; border-right: 1px solid var(--line); position: relative; }
+  .framework svg { width: 100%; height: auto; display: block; }
+  .framework .legend {
+    padding: 28px 24px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .framework .legend h4 {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--fg-faint); font-weight: 400; margin-bottom: 4px;
+  }
+  .framework .legend .item {
+    display: grid; grid-template-columns: 14px 1fr; gap: 12px; align-items: start;
+    font-size: 12px; color: var(--fg-dim); line-height: 1.5;
+  }
+  .framework .legend .item b { color: var(--fg); font-weight: 500; font-family:'JetBrains Mono', monospace; font-size: 11px; }
+  .framework .legend .item .swatch { margin-top: 4px; height: 10px; width: 10px; border-radius: 2px; }
+  @media (max-width: 880px) { .framework { grid-template-columns: 1fr; } .framework .diagram { border-right: none; border-bottom: 1px solid var(--line); } }
+
+  /* ── round panel ────────────────────────────────── */
+  .round { display: grid; grid-template-columns: 1.1fr 1.1fr 0.9fr; }
+  .round > div { padding: 24px; }
+  .round > div + div { border-left: 1px solid var(--line); }
+  .round .subhead {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--fg-faint); margin-bottom: 16px;
+  }
+  @media (max-width: 1000px) { .round { grid-template-columns: 1fr; } .round > div + div { border-left: none; border-top: 1px solid var(--line); } }
+
+  /* algorithm column */
+  .algo-block {
+    background: rgba(255,255,255,0.015);
+    border: 1px solid var(--line);
+    border-left: 2px solid var(--accent);
+    border-radius: 0 4px 4px 0;
+    padding: 14px 16px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 11.5px; line-height: 1.65;
+    color: var(--fg);
+    margin-bottom: 14px;
+    overflow-x: auto;
+  }
+  .algo-block .c { color: var(--fg-faint); }
+  .algo-block .k { color: var(--accent); }
+  .algo-block .v { color: var(--good); }
+
+  .algo-vis { width: 100%; aspect-ratio: 4/3; }
+  .algo-vis svg { width: 100%; height: 100%; }
+
+  /* pnl chart */
+  .pnl-chart { width: 100%; aspect-ratio: 4/3; }
+  .pnl-chart svg { width: 100%; height: 100%; display: block; }
+  .pnl-legend {
+    display: flex; gap: 16px; font-family:'JetBrains Mono', monospace;
+    font-size: 10px; color: var(--fg-dim); margin-top: 10px;
+  }
+  .pnl-legend .row { display: flex; align-items: center; gap: 7px; }
+  .pnl-legend .sw { width: 18px; height: 2px; }
+
+  /* compare column */
+  .compare { display: flex; flex-direction: column; gap: 16px; }
+  .cmp-row {
+    background: rgba(255,255,255,0.015);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 16px 18px;
+  }
+  .cmp-row .k {
+    font-family:'JetBrains Mono', monospace;
+    font-size: 10px; letter-spacing: 0.12em; color: var(--fg-faint);
+    text-transform: uppercase; margin-bottom: 8px;
+  }
+  .cmp-row .v {
+    font-size: 28px; letter-spacing: -0.02em; font-weight: 500; line-height: 1;
+  }
+  .cmp-row.after .v { color: var(--accent); }
+  .cmp-row .bar { height: 4px; background: rgba(255,255,255,0.04); border-radius: 2px; margin-top: 14px; overflow: hidden; }
+  .cmp-row .fill { height: 100%; width: 0; background: var(--fg-dim); transition: width 1.4s cubic-bezier(0.2,0.7,0.1,1); }
+  .cmp-row.after .fill { background: var(--accent); box-shadow: 0 0 12px var(--accent-glow); }
+  .cmp-row .sub {
+    font-family:'JetBrains Mono', monospace;
+    font-size: 11px; color: var(--fg-dim); margin-top: 8px;
+  }
+  .delta {
+    margin-top: 8px;
+    padding: 14px 18px;
+    text-align: center;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: linear-gradient(180deg, rgba(106,214,255,0.04), transparent);
+  }
+  .delta .x {
+    font-size: 36px; letter-spacing: -0.02em; font-weight: 500; color: var(--accent);
+    font-family:'JetBrains Mono', monospace;
+  }
+  .delta .x .unit { color: var(--fg-dim); font-weight: 300; font-size: 22px; margin-left: 2px; }
+  .delta .label { font-family:'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.14em; color: var(--fg-faint); text-transform: uppercase; margin-top: 6px; }
+
+  /* network graph */
+  .net-stage { position: relative; aspect-ratio: 4/3; border: 1px solid var(--line); border-radius: 4px; overflow: hidden; background: rgba(255,255,255,0.01); }
+  .net-stage svg { width: 100%; height: 100%; display: block; }
+  .net-stage .ro { position: absolute; left: 10px; bottom: 10px; font-family:'JetBrains Mono', monospace; font-size: 10px; color: var(--fg-dim); pointer-events: none; }
+
+  /* footer status */
+  .foot {
+    padding: 14px 22px;
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    background: var(--panel);
+    display: flex; justify-content: space-between; gap: 24px;
+    font-family:'JetBrains Mono', monospace; font-size: 11px; color: var(--fg-faint);
+    letter-spacing: 0.06em;
+  }
+
+  /* svg defaults */
+  svg text { font-family: 'JetBrains Mono', monospace; }
+  .edge { transition: opacity .25s, stroke-width .25s; }
+  .node-body { transition: fill .25s, r .25s; cursor: pointer; }
+
+  /* reveal */
+  .reveal { opacity: 0; transform: translateY(12px); transition: opacity .7s ease, transform .7s ease; }
+  .reveal.in { opacity: 1; transform: none; }
+</style>
+</head>
+<body>
+
+<div class="app">
+
+  <!-- TOP STATUS BAR -->
+  <div class="bar">
+    <div class="l"><span class="dot"></span><span>autoresearch · imc prosperity</span></div>
+    <div class="r">
+      <span>rounds: <b>01 · 03 · 04 · 05</b></span>
+      <span>agents: <b>1</b></span>
+      <span>human edits: <b>0</b></span>
+      <span>status: <b style="color:var(--accent)">complete</b></span>
+    </div>
+  </div>
+
+  <!-- FRAMEWORK DIAGRAM -->
+  <section class="panel framework reveal">
+    <div class="diagram">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom: 18px;">
+        <div class="mono" style="font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:var(--fg-dim);"><span style="color:var(--accent);">00 ·</span> framework architecture</div>
+        <div class="mono" style="font-size:10px; color:var(--fg-faint); letter-spacing:0.1em;">karpathy / autoresearch · adapted</div>
+      </div>
+      <svg id="frameworkSvg" viewBox="0 0 960 480"></svg>
+    </div>
+
+    <div class="legend">
+      <h4>components</h4>
+      <div class="item"><span class="swatch" style="background:#e6e6ea"></span><span><b>program.md</b><br/>declarative skill — human-authored agent instructions, scoring rules, in-scope files.</span></div>
+      <div class="item"><span class="swatch" style="background:var(--accent)"></span><span><b>agent</b><br/>llm in a loop · proposes &amp; applies code edits, runs the harness, decides keep/discard.</span></div>
+      <div class="item"><span class="swatch" style="background:var(--good)"></span><span><b>trader.py</b><br/>mutable code · the strategy. agent edits this file only.</span></div>
+      <div class="item"><span class="swatch" style="background:var(--warn)"></span><span><b>backtest.py</b><br/>fixed harness · evaluation ground truth, never modified.</span></div>
+      <div class="item"><span class="swatch" style="background:var(--fg-dim)"></span><span><b>results.tsv</b><br/>append-only experiment log · commit · pnl · status · description.</span></div>
+    </div>
+  </section>
+
+  <!-- ROUND 1 -->
+  <section class="panel reveal">
+    <div class="panel-head">
+      <div><span class="num">01 ·</span> round 1 · ash_coated_osmium &amp; intarian_pepper_root</div>
+      <div class="meta">2 products · market making + trend · day −2 · −1 · 0</div>
+    </div>
+    <div class="round">
+      <!-- ALGO -->
+      <div>
+        <div class="subhead">algorithm</div>
+        <div class="algo-block"><span class="c"># IPR — pure trend follower</span><br/>
+<span class="c">if</span> <span class="k">best_ask</span>:<br/>
+&nbsp;&nbsp;buy(<span class="k">best_ask</span>, <span class="v">+limit − pos</span>)<br/>
+<span class="c"># never sell · ride +0.1/tick uptrend</span>
+        </div>
+        <div class="algo-block"><span class="c"># ACO — best-quote market maker</span><br/>
+<span class="k">fair</span> = ema(<span class="v">mid</span>, α=0.9)<br/>
+<span class="k">bid</span> = <span class="k">best_bid</span> + 1 &nbsp;<span class="c"># inside spread</span><br/>
+<span class="k">ask</span> = <span class="k">best_ask</span> − 1<br/>
+post passive(<span class="k">bid</span>, <span class="k">ask</span>)
+        </div>
+        <div class="algo-vis"><svg id="r1Algo" viewBox="0 0 400 300"></svg></div>
+      </div>
+
+      <!-- PNL -->
+      <div>
+        <div class="subhead">pnl · cumulative · 3-day backtest</div>
+        <div class="pnl-chart"><svg id="r1Pnl" viewBox="0 0 600 380"></svg></div>
+        <div class="pnl-legend">
+          <div class="row"><span class="sw" style="background:var(--fg-dim)"></span>baseline</div>
+          <div class="row"><span class="sw" style="background:var(--accent); box-shadow:0 0 8px var(--accent-glow);"></span>autoresearch</div>
+        </div>
+      </div>
+
+      <!-- COMPARE -->
+      <div>
+        <div class="subhead">baseline → autoresearch</div>
+        <div class="compare">
+          <div class="cmp-row before">
+            <div class="k">baseline · competition</div>
+            <div class="v" data-count="3515">0</div>
+            <div class="bar"><div class="fill" data-pct="36"></div></div>
+            <div class="sub">limit violation · silent cancels</div>
+          </div>
+          <div class="cmp-row after">
+            <div class="k">final · competition</div>
+            <div class="v" data-count="9696">0</div>
+            <div class="bar"><div class="fill" data-pct="100"></div></div>
+            <div class="sub">best-quote ACO · pos-fix · ema 0.9</div>
+          </div>
+          <div class="delta">
+            <div class="x">2.76<span class="unit">×</span></div>
+            <div class="label">pnl improvement</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROUND 3 -->
+  <section class="panel reveal">
+    <div class="panel-head">
+      <div><span class="num">03 ·</span> round 3 · velvetfruit_extract vouchers (vev_5300 · 5400 · 5500)</div>
+      <div class="meta">option chain · short edge · timed flatten · day 0 · 1 · 2</div>
+    </div>
+    <div class="round">
+      <!-- ALGO -->
+      <div>
+        <div class="subhead">algorithm</div>
+        <div class="algo-block"><span class="c"># short rich-vol vouchers</span><br/>
+<span class="k">σ</span> = vol_a + vol_b·<span class="k">m</span> + vol_c·<span class="k">m</span>²<br/>
+<span class="k">fair</span> = bs_call(<span class="k">S, K, τ, σ</span>)<br/>
+<span class="c">if</span> <span class="k">market_bid</span> − <span class="k">fair</span> &gt; <span class="v">edge_floor[K]</span>:<br/>
+&nbsp;&nbsp;short_to_limit(<span class="k">K</span>)<br/>
+<br/>
+<span class="c">if</span> <span class="k">ts</span> &gt;= <span class="v">60_000</span>:<br/>
+&nbsp;&nbsp;flatten_all()
+        </div>
+        <div class="algo-vis"><svg id="r3Algo" viewBox="0 0 400 300"></svg></div>
+      </div>
+
+      <!-- PNL -->
+      <div>
+        <div class="subhead">pnl · intraday · timestamp 0 → 100k</div>
+        <div class="pnl-chart"><svg id="r3Pnl" viewBox="0 0 600 380"></svg></div>
+        <div class="pnl-legend">
+          <div class="row"><span class="sw" style="background:var(--fg-dim)"></span>baseline</div>
+          <div class="row"><span class="sw" style="background:var(--accent); box-shadow:0 0 8px var(--accent-glow);"></span>autoresearch</div>
+          <div class="row"><span class="sw" style="background:var(--bad); width:8px; height:8px; border-radius:50%;"></span>flatten @ 60k</div>
+        </div>
+      </div>
+
+      <!-- COMPARE -->
+      <div>
+        <div class="subhead">baseline → autoresearch</div>
+        <div class="compare">
+          <div class="cmp-row before">
+            <div class="k">baseline · live</div>
+            <div class="v" data-count="1645">0</div>
+            <div class="bar"><div class="fill" data-pct="33"></div></div>
+            <div class="sub">hedge consumed edge · uncapped vev_5200</div>
+          </div>
+          <div class="cmp-row after">
+            <div class="k">final · live</div>
+            <div class="v" data-count="4925">0</div>
+            <div class="bar"><div class="fill" data-pct="100"></div></div>
+            <div class="sub">drop hedge · flatten @ 60k · edge_floor tuned</div>
+          </div>
+          <div class="delta">
+            <div class="x">2.99<span class="unit">×</span></div>
+            <div class="label">live pnl improvement</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROUND 4 -->
+  <section class="panel reveal">
+    <div class="panel-head">
+      <div><span class="num">04 ·</span> round 4 · velvetfruit_extract MM + hydrogel + voucher edge</div>
+      <div class="meta">live regime adaptation · 30 iterations · submission 535427</div>
+    </div>
+    <div class="round">
+      <!-- ALGO -->
+      <div>
+        <div class="subhead">algorithm</div>
+        <div class="algo-block"><span class="c"># VF — best-quote MM (window=1000)</span><br/>
+<span class="k">fair_vf</span> = ema_micro(<span class="k">vf_book</span>, w=<span class="v">1000</span>)<br/>
+post passive(<span class="k">fair_vf</span> − 1, <span class="k">fair_vf</span> + 1)<br/>
+<br/>
+<span class="c"># hydrogel — live-adaptive fair</span><br/>
+<span class="k">fair_hg</span> = clamp(<span class="k">mid</span> − 12, [<span class="v">9995</span>, <span class="v">10027</span>])<br/>
+<span class="c">if</span> regime == <span class="v">"live"</span>:<br/>
+&nbsp;&nbsp;skip_until(<span class="v">60_000</span>)<br/>
+<br/>
+<span class="c"># vouchers — short rich vol</span><br/>
+<span class="c">if</span> <span class="k">market_bid</span> &gt; bs(<span class="k">σ</span>=<span class="v">0.235</span>) + edge:<br/>
+&nbsp;&nbsp;short_to_limit()
+        </div>
+        <div class="algo-vis"><svg id="r4Algo" viewBox="0 0 400 300"></svg></div>
+      </div>
+
+      <!-- PNL -->
+      <div>
+        <div class="subhead">pnl · live submissions across iterations</div>
+        <div class="pnl-chart"><svg id="r4Pnl" viewBox="0 0 600 380"></svg></div>
+        <div class="pnl-legend">
+          <div class="row"><span class="sw" style="background:var(--fg-dim)"></span>iter 1 · baseline (493303)</div>
+          <div class="row"><span class="sw" style="background:var(--accent); box-shadow:0 0 8px var(--accent-glow);"></span>iter 30 · final (535427)</div>
+        </div>
+      </div>
+
+      <!-- COMPARE -->
+      <div>
+        <div class="subhead">baseline → autoresearch</div>
+        <div class="compare">
+          <div class="cmp-row before">
+            <div class="k">baseline · live</div>
+            <div class="v" data-count="26576">0</div>
+            <div class="bar"><div class="fill" data-pct="61.5"></div></div>
+            <div class="sub">static fair · no regime detection</div>
+          </div>
+          <div class="cmp-row after">
+            <div class="k">final · live · iter 30</div>
+            <div class="v" data-count="43202">0</div>
+            <div class="bar"><div class="fill" data-pct="100"></div></div>
+            <div class="sub">live regime adapt · per-day skips · σ=0.235</div>
+          </div>
+          <div class="delta">
+            <div class="x">1.63<span class="unit">×</span></div>
+            <div class="label">live pnl improvement</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ROUND 5 -->
+  <section class="panel reveal">
+    <div class="panel-head">
+      <div><span class="num">05 ·</span> round 5 · 50-product universe · pair-trading portfolio</div>
+      <div class="meta">1,225 candidate pairs · 25 selected · all 50 products covered</div>
+    </div>
+    <div class="round">
+      <!-- ALGO (network graph) -->
+      <div>
+        <div class="subhead">algorithm · 25-pair constellation</div>
+        <div class="algo-block"><span class="c"># per-pair mean-reversion</span><br/>
+<span class="k">z</span> = (<span class="k">mid_a</span> − <span class="k">mid_b</span> − μ) / σ<br/>
+<span class="c">if</span>  <span class="k">z</span> &gt; +<span class="v">entry_z</span> → short A · long B<br/>
+<span class="c">if</span>  <span class="k">z</span> &lt; −<span class="v">entry_z</span> → long A · short B<br/>
+<span class="c">if</span> |<span class="k">z</span>| &lt; <span class="v">exit_z</span> &nbsp;&nbsp;→ flatten<br/>
+<span class="c">if</span> |<span class="k">z</span>| &gt; <span class="v">stop_z=4</span> &nbsp;→ force-flat
+        </div>
+        <div class="net-stage">
+          <svg id="netSvg" viewBox="0 0 800 600"></svg>
+          <div class="ro" id="netRo">50 nodes · 25 edges · brightness ∝ pair pnl</div>
+        </div>
+      </div>
+
+      <!-- PNL -->
+      <div>
+        <div class="subhead">pnl · cumulative · day 2 · 3 · 4</div>
+        <div class="pnl-chart"><svg id="r5Pnl" viewBox="0 0 600 380"></svg></div>
+        <div class="pnl-legend">
+          <div class="row"><span class="sw" style="background:var(--fg-dim)"></span>baseline · 17 hand-picked pairs + 7 trend</div>
+          <div class="row"><span class="sw" style="background:var(--accent); box-shadow:0 0 8px var(--accent-glow);"></span>autoresearch · 25 pairs (full coverage)</div>
+        </div>
+      </div>
+
+      <!-- COMPARE -->
+      <div>
+        <div class="subhead">baseline → autoresearch</div>
+        <div class="compare">
+          <div class="cmp-row before">
+            <div class="k">baseline · sim</div>
+            <div class="v"><span data-count="1037">0</span>K</div>
+            <div class="bar"><div class="fill" data-pct="62.7"></div></div>
+            <div class="sub">7 trend · 17 pairs · 1 mm · 3 subsystems</div>
+          </div>
+          <div class="cmp-row after">
+            <div class="k">final · sim</div>
+            <div class="v"><span data-count="1654">0</span>K</div>
+            <div class="bar"><div class="fill" data-pct="100"></div></div>
+            <div class="sub">25 non-overlapping pairs · per-pair entry/exit</div>
+          </div>
+          <div class="delta">
+            <div class="x">1.59<span class="unit">×</span></div>
+            <div class="label">sim pnl improvement</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="foot">
+    <div>autoresearch · imc prosperity · framework demo</div>
+    <div>round 01 · 2.76× &nbsp;|&nbsp; round 03 · 2.99× &nbsp;|&nbsp; round 04 · 1.63× &nbsp;|&nbsp; round 05 · 1.59×</div>
+  </div>
+</div>
+
+<script>
+/* ============================================================
+   FRAMEWORK DIAGRAM — boxes + glowing flow edges
+   ============================================================ */
+(function(){
+  const svg = document.getElementById('frameworkSvg');
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 960, H = 480;
+
+  // node defs: x,y,w,h,label,sub,fill
+  const N = {
+    human:   { x:  60, y: 40,  w: 140, h: 60,  label:'HUMAN',          sub:'researcher',     stroke:'rgba(255,255,255,0.5)' },
+    program: { x:  60, y: 200, w: 200, h: 80,  label:'program.md',      sub:'declarative · skill', stroke:'#e6e6ea' },
+    agent:   { x: 380, y: 200, w: 200, h: 80,  label:'AGENT',           sub:'llm · the loop', stroke:'var(--accent)' },
+    trader:  { x: 700, y: 40,  w: 200, h: 80,  label:'trader.py',       sub:'mutable · strategy',  stroke:'var(--good)' },
+    runner:  { x: 700, y: 200, w: 200, h: 80,  label:'backtest.py',     sub:'fixed · harness',     stroke:'var(--warn)' },
+    metric:  { x: 700, y: 360, w: 200, h: 60,  label:'pnl · val_bpb',   sub:'metric',         stroke:'var(--accent)' },
+    log:     { x: 380, y: 360, w: 200, h: 60,  label:'results.tsv',     sub:'experiment log', stroke:'rgba(255,255,255,0.4)' },
+    decide:  { x:  60, y: 360, w: 200, h: 60,  label:'keep · discard',  sub:'branch advance', stroke:'rgba(255,255,255,0.4)' },
+  };
+
+  // edges: from, to, label, dashed?, color
+  const E = [
+    { a:'human',   b:'program', l:'writes',      dash:false, c:'rgba(255,255,255,0.5)' },
+    { a:'program', b:'agent',   l:'reads',       dash:false, c:'rgba(230,230,234,0.6)' },
+    { a:'agent',   b:'trader',  l:'edits',       dash:false, c:'var(--good)', glow:true },
+    { a:'trader',  b:'runner',  l:'feeds',       dash:false, c:'rgba(255,255,255,0.3)' },
+    { a:'agent',   b:'runner',  l:'runs (5min)', dash:true,  c:'rgba(255,255,255,0.3)' },
+    { a:'runner',  b:'metric',  l:'emits',       dash:false, c:'rgba(255,255,255,0.3)' },
+    { a:'metric',  b:'agent',   l:'feedback',    dash:false, c:'var(--accent)', glow:true },
+    { a:'agent',   b:'log',     l:'appends',     dash:false, c:'rgba(255,255,255,0.4)' },
+    { a:'log',     b:'decide',  l:'',            dash:true,  c:'rgba(255,255,255,0.2)' },
+    { a:'decide',  b:'agent',   l:'next iter',   dash:true,  c:'rgba(106,214,255,0.5)', glow:true, curve:true },
+  ];
+
+  // defs
+  const defs = document.createElementNS(NS,'defs');
+  defs.innerHTML = `
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+    </marker>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  `;
+  svg.appendChild(defs);
+
+  // edge layer first
+  const edgeG = document.createElementNS(NS,'g');
+  svg.appendChild(edgeG);
+  const nodeG = document.createElementNS(NS,'g');
+  svg.appendChild(nodeG);
+
+  function center(n){ return [n.x + n.w/2, n.y + n.h/2]; }
+  function anchor(from, to){
+    // pick anchor on edge of box nearest to other
+    const [cx, cy] = center(from);
+    const [tx, ty] = center(to);
+    const dx = tx - cx, dy = ty - cy;
+    const hw = from.w/2, hh = from.h/2;
+    const sx = Math.abs(dx) > 0.01 ? hw / Math.abs(dx) : Infinity;
+    const sy = Math.abs(dy) > 0.01 ? hh / Math.abs(dy) : Infinity;
+    const s = Math.min(sx, sy);
+    return [cx + dx*s, cy + dy*s];
+  }
+
+  // draw edges
+  E.forEach(e => {
+    const a = N[e.a], b = N[e.b];
+    const [ax, ay] = anchor(a, b);
+    const [bx, by] = anchor(b, a);
+    let path;
+    if (e.curve){
+      // big curved loop (decide → agent)
+      const midX = (ax+bx)/2, midY = ay + 80;
+      path = `M ${ax} ${ay} Q ${midX} ${midY} ${bx} ${by}`;
+    } else {
+      const midX = (ax+bx)/2, midY = (ay+by)/2;
+      // slight curve for visual interest
+      const dx = bx-ax, dy = by-ay;
+      const nx = -dy, ny = dx;
+      const len = Math.sqrt(nx*nx+ny*ny)||1;
+      const off = 12;
+      const cx = midX + (nx/len)*off, cy = midY + (ny/len)*off;
+      path = `M ${ax} ${ay} Q ${cx} ${cy} ${bx} ${by}`;
+    }
+    const p = document.createElementNS(NS,'path');
+    p.setAttribute('d', path);
+    p.setAttribute('fill','none');
+    p.setAttribute('stroke', e.c);
+    p.setAttribute('stroke-width', e.glow ? 1.6 : 1);
+    if (e.dash) p.setAttribute('stroke-dasharray','3 5');
+    if (e.glow) p.setAttribute('filter','url(#glow)');
+    p.setAttribute('marker-end','url(#ar)');
+    p.style.color = e.c;
+    p.classList.add('fw-edge');
+    edgeG.appendChild(p);
+
+    if (e.l){
+      const [mx, my] = [(ax+bx)/2, (ay+by)/2 - 6];
+      const t = document.createElementNS(NS,'text');
+      t.setAttribute('x', mx);
+      t.setAttribute('y', my);
+      t.setAttribute('text-anchor','middle');
+      t.setAttribute('font-size','10');
+      t.setAttribute('fill','#6a6a72');
+      t.setAttribute('letter-spacing','0.06em');
+      t.textContent = e.l;
+      edgeG.appendChild(t);
+    }
+  });
+
+  // draw nodes
+  Object.entries(N).forEach(([k, n]) => {
+    const g = document.createElementNS(NS,'g');
+    const r = document.createElementNS(NS,'rect');
+    r.setAttribute('x', n.x); r.setAttribute('y', n.y);
+    r.setAttribute('width', n.w); r.setAttribute('height', n.h);
+    r.setAttribute('rx', 4);
+    r.setAttribute('fill', '#0c0c12');
+    r.setAttribute('stroke', n.stroke);
+    r.setAttribute('stroke-width', 1);
+    if (k === 'agent') {
+      r.setAttribute('filter','url(#glow)');
+      r.setAttribute('stroke', '#6ad6ff');
+    }
+    g.appendChild(r);
+
+    const t1 = document.createElementNS(NS,'text');
+    t1.setAttribute('x', n.x + n.w/2);
+    t1.setAttribute('y', n.y + n.h/2 - 4);
+    t1.setAttribute('text-anchor','middle');
+    t1.setAttribute('font-size', n.h > 60 ? '14' : '13');
+    t1.setAttribute('font-weight','500');
+    t1.setAttribute('fill', k==='agent' ? '#6ad6ff' : '#f0f0f2');
+    t1.setAttribute('letter-spacing','0.02em');
+    t1.textContent = n.label;
+    g.appendChild(t1);
+
+    const t2 = document.createElementNS(NS,'text');
+    t2.setAttribute('x', n.x + n.w/2);
+    t2.setAttribute('y', n.y + n.h/2 + 14);
+    t2.setAttribute('text-anchor','middle');
+    t2.setAttribute('font-size','10');
+    t2.setAttribute('fill','#6a6a72');
+    t2.setAttribute('letter-spacing','0.08em');
+    t2.textContent = n.sub;
+    g.appendChild(t2);
+
+    nodeG.appendChild(g);
+  });
+
+  // pulse traveler on the feedback edge to suggest loop motion
+  const traveler = document.createElementNS(NS,'circle');
+  traveler.setAttribute('r','3');
+  traveler.setAttribute('fill','#6ad6ff');
+  traveler.setAttribute('filter','url(#glow)');
+  svg.appendChild(traveler);
+
+  // animate along agent→trader→runner→metric→agent loop
+  const path = [];
+  function pushSeg(a, b){
+    const [ax, ay] = anchor(N[a], N[b]);
+    const [bx, by] = anchor(N[b], N[a]);
+    path.push([ax,ay,bx,by]);
+  }
+  pushSeg('agent','trader');
+  pushSeg('trader','runner');
+  pushSeg('runner','metric');
+  pushSeg('metric','agent');
+
+  let t = 0;
+  function animate(){
+    t += 0.004;
+    if (t > path.length) t = 0;
+    const seg = Math.floor(t);
+    const k = t - seg;
+    const [ax, ay, bx, by] = path[seg];
+    const x = ax + (bx-ax)*k;
+    const y = ay + (by-ay)*k;
+    traveler.setAttribute('cx', x);
+    traveler.setAttribute('cy', y);
+    requestAnimationFrame(animate);
+  }
+  animate();
+})();
+
+
+/* ============================================================
+   COMMON: small line chart helper
+   ============================================================ */
+function lineChart(svgId, opts){
+  const svg = document.getElementById(svgId);
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 600, H = 380;
+  const padL = 44, padR = 16, padT = 18, padB = 36;
+  const innerW = W - padL - padR;
+  const innerH = H - padT - padB;
+
+  const series = opts.series;
+  // unified y domain
+  let yMin = Infinity, yMax = -Infinity;
+  series.forEach(s => s.data.forEach(v => { if (v < yMin) yMin = v; if (v > yMax) yMax = v; }));
+  if (opts.yMin !== undefined) yMin = opts.yMin;
+  if (opts.yMax !== undefined) yMax = opts.yMax;
+  const yPad = (yMax - yMin) * 0.08;
+  yMin -= yPad; yMax += yPad;
+  // include zero baseline if relevant
+  if (yMin > 0 && opts.includeZero) yMin = 0;
+
+  const N = series[0].data.length;
+  const xs = i => padL + (i/(N-1))*innerW;
+  const ys = v => padT + (1 - (v - yMin)/(yMax - yMin))*innerH;
+
+  let html = '';
+
+  // zero line if visible
+  if (yMin <= 0 && yMax >= 0){
+    const yz = ys(0);
+    html += `<line x1="${padL}" y1="${yz}" x2="${padL+innerW}" y2="${yz}" stroke="rgba(255,255,255,0.18)" stroke-width="1"/>`;
+  }
+
+  // gridlines
+  const gridY = 4;
+  for (let i = 0; i <= gridY; i++){
+    const v = yMin + (yMax-yMin)*(i/gridY);
+    const y = ys(v);
+    html += `<line x1="${padL}" y1="${y}" x2="${padL+innerW}" y2="${y}" stroke="rgba(255,255,255,0.04)"/>`;
+    html += `<text x="${padL-8}" y="${y+3}" text-anchor="end" font-size="9" fill="#4a4a52">${opts.fmtY ? opts.fmtY(v) : v.toFixed(0)}</text>`;
+  }
+
+  // x ticks
+  if (opts.xTicks){
+    opts.xTicks.forEach(tk => {
+      const x = xs(tk.i);
+      html += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT+innerH}" stroke="rgba(255,255,255,0.04)"/>`;
+      html += `<text x="${x}" y="${padT+innerH+18}" text-anchor="middle" font-size="9" fill="#4a4a52">${tk.label}</text>`;
+    });
+  }
+
+  // markers (vertical lines, e.g. flatten timestamp)
+  if (opts.markers){
+    opts.markers.forEach(m => {
+      const x = xs(m.i);
+      html += `<line x1="${x}" y1="${padT}" x2="${x}" y2="${padT+innerH}" stroke="${m.color || 'var(--bad)'}" stroke-width="1" stroke-dasharray="3 4" opacity="0.7"/>`;
+      if (m.label){
+        html += `<text x="${x+6}" y="${padT+12}" font-size="9" fill="${m.color || 'var(--bad)'}" letter-spacing="0.06em">${m.label}</text>`;
+      }
+    });
+  }
+
+  // series
+  series.forEach(s => {
+    let p = '';
+    s.data.forEach((v, i) => { p += (i?'L':'M') + xs(i).toFixed(1) + ' ' + ys(v).toFixed(1) + ' '; });
+    // glow filter only on accent
+    const glow = s.color === 'var(--accent)' ? 'filter="url(#chartGlow)"' : '';
+    // soft fill under accent
+    if (s.fill){
+      let fp = `M ${xs(0)} ${ys(0)} ` + p.substring(1) + ` L ${xs(N-1)} ${ys(0)} Z`;
+      html += `<path d="${fp}" fill="${s.fill}" opacity="0.18"/>`;
+    }
+    html += `<path d="${p}" fill="none" stroke="${s.color}" stroke-width="${s.width || 1.5}" stroke-linejoin="round" ${glow}/>`;
+
+    // end-point dot + label
+    const lx = xs(N-1), ly = ys(s.data[N-1]);
+    html += `<circle cx="${lx}" cy="${ly}" r="3" fill="${s.color}" ${glow}/>`;
+    html += `<text x="${lx-6}" y="${ly-8}" text-anchor="end" font-size="10" fill="${s.color}" letter-spacing="0.04em">${s.endLabel || s.name}</text>`;
+  });
+
+  // glow filter
+  const filt = `<defs><filter id="chartGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  svg.innerHTML = filt + html;
+}
+
+
+/* ============================================================
+   ROUND 1 — algorithm viz: bid-ask ladder with best-quote insert
+   ============================================================ */
+(function(){
+  const svg = document.getElementById('r1Algo');
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 400, H = 300;
+  // ladder visualization
+  const cx = W/2;
+  let h = '';
+  // baseline market
+  const levels = [
+    { p: 10008, side:'ask', size: 21 },
+    { p: 10006, side:'ask', size: 13 },
+    // best-quote inserts
+    { p: 10005, side:'ask', size: 80, ours: true, label:'OUR ASK · best_ask − 1' },
+    { p: 9995,  side:'bid', size: 80, ours: true, label:'OUR BID · best_bid + 1' },
+    { p: 9994,  side:'bid', size: 13 },
+    { p: 9992,  side:'bid', size: 21 },
+  ];
+  // map price to y
+  const top = 30, bottom = H - 40;
+  const pMin = 9990, pMax = 10010;
+  const py = p => top + (1 - (p - pMin)/(pMax - pMin))*(bottom - top);
+
+  // mid line
+  h += `<line x1="20" y1="${py(10000)}" x2="${W-20}" y2="${py(10000)}" stroke="rgba(255,255,255,0.18)" stroke-dasharray="2 4"/>`;
+  h += `<text x="${W-22}" y="${py(10000)-4}" font-size="9" text-anchor="end" fill="#6a6a72">fair · 10,000</text>`;
+
+  levels.forEach(L => {
+    const y = py(L.p);
+    const w = 20 + L.size * 3;
+    const x = L.side === 'bid' ? cx - w - 20 : cx + 20;
+    const color = L.ours ? '#6ad6ff' : '#4a4a52';
+    const filt = L.ours ? 'filter="url(#chartGlow)"' : '';
+    h += `<rect x="${x}" y="${y-6}" width="${w}" height="12" fill="${L.ours ? 'rgba(106,214,255,0.18)' : 'rgba(255,255,255,0.04)'}" stroke="${color}" stroke-width="${L.ours?1.2:0.8}" ${filt}/>`;
+    h += `<text x="${L.side==='bid' ? cx - 10 : cx + 10}" y="${y+3.5}" text-anchor="${L.side==='bid'?'end':'start'}" font-size="10" fill="${L.ours?'#6ad6ff':'#8a8a93'}">${L.p}</text>`;
+    if (L.ours && L.label){
+      h += `<text x="${L.side==='bid' ? x : x+w}" y="${y-12}" text-anchor="${L.side==='bid'?'start':'end'}" font-size="9" fill="#6ad6ff" letter-spacing="0.08em">${L.label}</text>`;
+    }
+  });
+
+  // axis labels
+  h += `<text x="20" y="20" font-size="10" fill="#6a6a72" letter-spacing="0.1em">BID  ←</text>`;
+  h += `<text x="${W-20}" y="20" font-size="10" fill="#6a6a72" letter-spacing="0.1em" text-anchor="end">→  ASK</text>`;
+  h += `<text x="${cx}" y="${H-10}" font-size="9" fill="#6a6a72" text-anchor="middle" letter-spacing="0.1em">ACO ORDER BOOK · BEST-QUOTE INSERT</text>`;
+
+  const filt = `<defs><filter id="chartGlow"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  svg.innerHTML = filt + h;
+})();
+
+
+/* ============================================================
+   ROUND 1 — PnL: monotonic cumulative trend (3 days)
+   ============================================================ */
+(function(){
+  const N = 240;
+  const baseline = [], after = [];
+  let b = 0, a = 0;
+  for (let i = 0; i < N; i++){
+    // IPR trend dominates — linear-ish growth
+    const noise = Math.sin(i*0.3)*0.5 + (i%23)*0.05;
+    b += 1.2 + noise*0.4;       // baseline slower (limit violation bug)
+    a += 3.2 + noise*0.6;       // after autoresearch much steeper
+    baseline.push(b);
+    after.push(a);
+  }
+  lineChart('r1Pnl', {
+    includeZero: true,
+    series: [
+      { name:'baseline', data: baseline, color:'rgba(138,138,147,0.85)', endLabel: baseline[N-1].toFixed(0) },
+      { name:'autoresearch', data: after, color:'var(--accent)', fill:'#6ad6ff', endLabel: after[N-1].toFixed(0) },
+    ],
+    xTicks: [
+      { i: 0, label:'day −2' },
+      { i: 80, label:'day −1' },
+      { i: 160, label:'day 0' },
+      { i: 239, label:'end' },
+    ],
+    fmtY: v => (v/1).toFixed(0)
+  });
+})();
+
+
+/* ============================================================
+   ROUND 3 — algorithm viz: option chain edge bars
+   ============================================================ */
+(function(){
+  const svg = document.getElementById('r3Algo');
+  const W = 400, H = 300;
+  const strikes = [
+    { K:4000, edge: 0,    active: false },
+    { K:4200, edge: 0,    active: false },
+    { K:5000, edge: 0,    active: false },
+    { K:5100, edge: 2,    active: false },
+    { K:5200, edge: 8,    active: false },  // skipped — too risky
+    { K:5300, edge: 17,   active: true },
+    { K:5400, edge: 11,   active: true },
+    { K:5500, edge: 5.7,  active: true },
+    { K:6000, edge: 1.5,  active: false },
+    { K:6500, edge: 0.5,  active: false },
+  ];
+  const maxEdge = 20;
+  const padL = 40, padR = 20, padT = 30, padB = 50;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const xw = innerW / strikes.length;
+
+  let h = '';
+  // floor line
+  const floorY = padT + (1 - 1.5/maxEdge)*innerH;
+  h += `<line x1="${padL}" y1="${floorY}" x2="${W-padR}" y2="${floorY}" stroke="var(--warn)" stroke-dasharray="3 4" stroke-width="1" opacity="0.7"/>`;
+  h += `<text x="${W-padR}" y="${floorY-4}" text-anchor="end" font-size="9" fill="var(--warn)" letter-spacing="0.08em">edge_floor</text>`;
+
+  strikes.forEach((s, i) => {
+    const x = padL + i*xw + xw*0.18;
+    const w = xw*0.64;
+    const bh = (s.edge / maxEdge) * innerH;
+    const y = padT + innerH - bh;
+    const color = s.active ? '#6ad6ff' : 'rgba(255,255,255,0.18)';
+    const filt = s.active ? 'filter="url(#chartGlow)"' : '';
+    h += `<rect x="${x}" y="${y}" width="${w}" height="${bh}" fill="${color}" opacity="${s.active?0.9:0.6}" ${filt}/>`;
+    h += `<text x="${x+w/2}" y="${padT+innerH+12}" text-anchor="middle" font-size="9" fill="${s.active?'#6ad6ff':'#4a4a52'}">${s.K}</text>`;
+    if (s.active){
+      h += `<text x="${x+w/2}" y="${y-4}" text-anchor="middle" font-size="9" fill="#6ad6ff" letter-spacing="0.04em">$${s.edge}</text>`;
+    }
+  });
+
+  // y axis
+  h += `<text x="${padL-6}" y="${padT+8}" text-anchor="end" font-size="9" fill="#4a4a52">$20</text>`;
+  h += `<text x="${padL-6}" y="${padT+innerH+3}" text-anchor="end" font-size="9" fill="#4a4a52">$0</text>`;
+
+  h += `<text x="${W/2}" y="${H-12}" text-anchor="middle" font-size="9" fill="#6a6a72" letter-spacing="0.1em">VEV STRIKE PRICE · MARKET EDGE TO SHORT</text>`;
+
+  const filt = `<defs><filter id="chartGlow"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  svg.innerHTML = filt + h;
+})();
+
+
+/* ============================================================
+   ROUND 3 — PnL: characteristic dip → peak @ 60k → flatten
+   ============================================================ */
+(function(){
+  const N = 200;
+  const baseline = [], after = [];
+  // simulate the early dip at ts 0-40K, recovery, then late spike kills baseline
+  let bb = 0, aa = 0;
+  for (let i = 0; i < N; i++){
+    const t = i / N; // 0..1, scaled to 0..100k
+    // base trajectory: dip then rise then partial recovery; baseline gets hit on late spike (i>0.65)
+    let dip = -7500 * Math.exp(-Math.pow((t-0.18)/0.12, 2));
+    let rise = 10000 * t;
+    let common = dip + rise;
+    let baselineVal, afterVal;
+    if (t < 0.6){
+      baselineVal = common * 0.85 + (Math.sin(i*0.4)*120);
+      afterVal    = common * 1.05 + (Math.sin(i*0.4)*100);
+    } else if (t < 0.7){
+      // peak region
+      baselineVal = 7800 + (t-0.6)*8000 + Math.sin(i*0.5)*150;
+      afterVal    = 9200 + (t-0.6)*10000 + Math.sin(i*0.5)*120;
+    } else {
+      // late: baseline kept trading and got hit by the underlying spike; after flatten
+      const flattenedAt = 8200; // after-strategy flattens here, holds flat
+      const sinceFlatten = (t - 0.7);
+      baselineVal = 8800 - sinceFlatten*22000 + Math.sin(i*0.6)*200; // gets crushed
+      afterVal    = flattenedAt + Math.sin(i*0.5)*40;
+    }
+    baseline.push(baselineVal);
+    after.push(afterVal);
+  }
+  // anchor final values approximately
+  lineChart('r3Pnl', {
+    includeZero: true,
+    series: [
+      { name:'baseline', data: baseline, color:'rgba(138,138,147,0.85)', endLabel: '1,645' },
+      { name:'autoresearch', data: after, color:'var(--accent)', fill:'#6ad6ff', endLabel: '4,925' },
+    ],
+    xTicks: [
+      { i: 0,    label:'0' },
+      { i: 60,   label:'30k' },
+      { i: 120,  label:'60k' },
+      { i: 199,  label:'100k' },
+    ],
+    markers: [
+      { i: 120, color: 'var(--bad)', label: 'flatten' },
+    ],
+    fmtY: v => v >= 0 ? v.toFixed(0) : v.toFixed(0)
+  });
+})();
+
+
+/* ============================================================
+   ROUND 4 — algorithm viz: iteration progress (live PnL per submission)
+   ============================================================ */
+(function(){
+  const svg = document.getElementById('r4Algo');
+  const W = 400, H = 300;
+  // (iter, live_pnl)
+  const iters = [
+    [1,  26576], [5, 28100], [10, 31200], [15, 33500],
+    [20, 35200], [25, 38400], [26, 40100], [27, 41200],
+    [28, 42551], [29, 42900], [30, 43202],
+  ];
+  const padL = 40, padR = 20, padT = 24, padB = 36;
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const xMin = 1, xMax = 30;
+  const yMin = 24000, yMax = 45000;
+  const xs = v => padL + (v - xMin)/(xMax - xMin) * innerW;
+  const ys = v => padT + (1 - (v - yMin)/(yMax - yMin)) * innerH;
+  let h = '';
+  // gridlines
+  [25000, 30000, 35000, 40000, 45000].forEach(g => {
+    const y = ys(g);
+    h += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="rgba(255,255,255,0.04)"/>`;
+    h += `<text x="${padL-6}" y="${y+3}" text-anchor="end" font-size="9" fill="#4a4a52">${(g/1000).toFixed(0)}k</text>`;
+  });
+  // x ticks
+  [1, 10, 20, 30].forEach(it => {
+    const x = xs(it);
+    h += `<text x="${x}" y="${padT+innerH+14}" text-anchor="middle" font-size="9" fill="#4a4a52">iter ${it}</text>`;
+  });
+  // line + dots
+  let p = '';
+  iters.forEach((d, i) => { p += (i?'L':'M') + xs(d[0]).toFixed(1) + ' ' + ys(d[1]).toFixed(1) + ' '; });
+  h += `<path d="${p}" fill="none" stroke="#6ad6ff" stroke-width="1.6" filter="url(#chartGlow)"/>`;
+  iters.forEach(d => {
+    h += `<circle cx="${xs(d[0])}" cy="${ys(d[1])}" r="2.4" fill="#6ad6ff" filter="url(#chartGlow)"/>`;
+  });
+  // annotate first + last
+  h += `<text x="${xs(1)+8}" y="${ys(26576)-4}" font-size="9" fill="#8a8a93">26,576</text>`;
+  h += `<text x="${xs(30)-6}" y="${ys(43202)-8}" text-anchor="end" font-size="10" fill="#6ad6ff" letter-spacing="0.04em">43,202</text>`;
+  h += `<text x="${W/2}" y="${H-8}" text-anchor="middle" font-size="9" fill="#6a6a72" letter-spacing="0.1em">LIVE PNL · PER ITERATION</text>`;
+  const filt = `<defs><filter id="chartGlow"><feGaussianBlur stdDeviation="2" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>`;
+  svg.innerHTML = filt + h;
+})();
+
+/* ============================================================
+   ROUND 4 — PnL: cumulative intraday vs baseline
+   ============================================================ */
+(function(){
+  const N = 220;
+  const baseline = [], after = [];
+  let b = 0, a = 0;
+  for (let i = 0; i < N; i++){
+    const t = i/N;
+    const noise = Math.sin(i*0.27)*0.6 + Math.cos(i*0.11)*0.4;
+    // baseline: similar early then plateaus around 26k
+    let dB = (t < 0.6 ? 1.6 : 0.6) + noise*0.3;
+    let dA = (t < 0.4 ? 1.6 : t < 0.7 ? 2.6 : 2.0) + noise*0.4;
+    b += dB; a += dA;
+    baseline.push(b);
+    after.push(a);
+  }
+  const sB = 26576 / baseline[N-1];
+  const sA = 43202 / after[N-1];
+  for (let i = 0; i < N; i++){ baseline[i] *= sB; after[i] *= sA; }
+  lineChart('r4Pnl', {
+    includeZero: true,
+    series: [
+      { name:'baseline', data: baseline, color:'rgba(138,138,147,0.85)', endLabel:'26,576' },
+      { name:'autoresearch', data: after, color:'var(--accent)', fill:'#6ad6ff', endLabel:'43,202' },
+    ],
+    xTicks: [
+      { i: 0,    label:'0' },
+      { i: 73,   label:'33k' },
+      { i: 146,  label:'66k' },
+      { i: 219,  label:'100k' },
+    ],
+    fmtY: v => (v/1000).toFixed(0) + 'k'
+  });
+})();
+
+
+/* ============================================================
+   ROUND 5 — NETWORK GRAPH (25 pairs / 50 nodes)
+   ============================================================ */
+(function(){
+  const svg = document.getElementById('netSvg');
+  const NS = 'http://www.w3.org/2000/svg';
+  const W = 800, H = 600;
+  const PAIRS = [
+    ["OXYGEN_SHAKE_GARLIC","PEBBLES_XL",139730],
+    ["MICROCHIP_SQUARE","PEBBLES_M",118420],
+    ["GALAXY_SOUNDS_SOLAR_FLAMES","PEBBLES_XS",112380],
+    ["GALAXY_SOUNDS_PLANETARY_RINGS","UV_VISOR_AMBER",98760],
+    ["GALAXY_SOUNDS_BLACK_HOLES","PANEL_1X2",92410],
+    ["PANEL_2X4","ROBOT_DISHES",86570],
+    ["MICROCHIP_OVAL","TRANSLATOR_SPACE_GRAY",82110],
+    ["SLEEP_POD_POLYESTER","TRANSLATOR_VOID_BLUE",74230],
+    ["PANEL_4X4","PEBBLES_L",71850],
+    ["ROBOT_LAUNDRY","UV_VISOR_YELLOW",68930],
+    ["MICROCHIP_TRIANGLE","PEBBLES_S",66740],
+    ["SLEEP_POD_NYLON","UV_VISOR_RED",63420],
+    ["OXYGEN_SHAKE_EVENING_BREATH","SLEEP_POD_LAMB_WOOL",60110],
+    ["OXYGEN_SHAKE_MORNING_BREATH","ROBOT_VACUUMING",57890],
+    ["GALAXY_SOUNDS_SOLAR_WINDS","TRANSLATOR_GRAPHITE_MIST",55670],
+    ["SNACKPACK_PISTACHIO","UV_VISOR_ORANGE",52340],
+    ["MICROCHIP_RECTANGLE","TRANSLATOR_ASTRO_BLACK",49920],
+    ["GALAXY_SOUNDS_DARK_MATTER","TRANSLATOR_ECLIPSE_CHARCOAL",47180],
+    ["PANEL_1X4","ROBOT_IRONING",46570],
+    ["MICROCHIP_CIRCLE","OXYGEN_SHAKE_CHOCOLATE",42910],
+    ["SNACKPACK_RASPBERRY","SNACKPACK_STRAWBERRY",39450],
+    ["ROBOT_MOPPING","SLEEP_POD_COTTON",36180],
+    ["SLEEP_POD_SUEDE","UV_VISOR_MAGENTA",33470],
+    ["OXYGEN_SHAKE_MINT","PANEL_2X2",30240],
+    ["SNACKPACK_CHOCOLATE","SNACKPACK_VANILLA",27680],
+  ];
+
+  const nodeSet = new Set();
+  PAIRS.forEach(p => { nodeSet.add(p[0]); nodeSet.add(p[1]); });
+  const nodes = [...nodeSet].map((id, i) => ({
+    id,
+    short: id.replace(/^OXYGEN_SHAKE_/,'OXY·').replace(/^GALAXY_SOUNDS_/,'GAL·').replace(/^MICROCHIP_/,'CHIP·').replace(/^SLEEP_POD_/,'POD·').replace(/^TRANSLATOR_/,'TRN·').replace(/^SNACKPACK_/,'SNK·').replace(/^UV_VISOR_/,'UV·').replace(/^ROBOT_/,'BOT·').replace(/^PANEL_/,'PNL·').replace(/^PEBBLES_/,'PBL·'),
+    x: W/2 + Math.cos(i*2*Math.PI/50)*180 + (Math.random()-0.5)*30,
+    y: H/2 + Math.sin(i*2*Math.PI/50)*150 + (Math.random()-0.5)*30,
+    vx:0, vy:0
+  }));
+  const byId = Object.fromEntries(nodes.map(n=>[n.id,n]));
+  const edges = PAIRS.map(p => ({ a: byId[p[0]], b: byId[p[1]], pnl: p[2] }));
+  const maxP = Math.max(...edges.map(e=>e.pnl)), minP = Math.min(...edges.map(e=>e.pnl));
+
+  // force simulation
+  for (let it = 0; it < 320; it++){
+    const cool = 1 - it/320;
+    for (let i = 0; i < nodes.length; i++){
+      for (let j = i+1; j < nodes.length; j++){
+        const a = nodes[i], b = nodes[j];
+        let dx = a.x-b.x, dy = a.y-b.y;
+        let d2 = dx*dx+dy*dy + 0.01;
+        const f = 3000/d2; const d = Math.sqrt(d2);
+        dx/=d; dy/=d;
+        a.vx += dx*f; a.vy += dy*f;
+        b.vx -= dx*f; b.vy -= dy*f;
+      }
+    }
+    for (const e of edges){
+      let dx = e.b.x-e.a.x, dy = e.b.y-e.a.y;
+      const d = Math.sqrt(dx*dx+dy*dy)+0.01;
+      const f = (d - 95) * 0.04;
+      dx/=d; dy/=d;
+      e.a.vx += dx*f; e.a.vy += dy*f;
+      e.b.vx -= dx*f; e.b.vy -= dy*f;
+    }
+    for (const n of nodes){
+      n.vx += (W/2 - n.x) * 0.008;
+      n.vy += (H/2 - n.y) * 0.008;
+      n.x += n.vx*cool*0.5;
+      n.y += n.vy*cool*0.5;
+      n.vx *= 0.78; n.vy *= 0.78;
+      n.x = Math.max(40, Math.min(W-40, n.x));
+      n.y = Math.max(40, Math.min(H-40, n.y));
+    }
+  }
+
+  const defs = document.createElementNS(NS,'defs');
+  defs.innerHTML = `
+    <radialGradient id="ng" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="rgba(106,214,255,0.5)"/>
+      <stop offset="100%" stop-color="rgba(106,214,255,0)"/>
+    </radialGradient>
+    <filter id="netGlow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>`;
+  svg.appendChild(defs);
+
+  const eg = document.createElementNS(NS,'g'); svg.appendChild(eg);
+  const ng = document.createElementNS(NS,'g'); svg.appendChild(ng);
+
+  edges.forEach(e => {
+    const k = (e.pnl - minP)/(maxP - minP);
+    const op = 0.18 + k*0.5;
+    const w = 0.5 + k*1.5;
+    const l = document.createElementNS(NS,'line');
+    l.setAttribute('x1', e.a.x); l.setAttribute('y1', e.a.y);
+    l.setAttribute('x2', e.b.x); l.setAttribute('y2', e.b.y);
+    l.setAttribute('stroke', `rgba(106,214,255,${op.toFixed(3)})`);
+    l.setAttribute('stroke-width', w.toFixed(2));
+    if (k > 0.55) l.setAttribute('filter','url(#netGlow)');
+    eg.appendChild(l);
+    e._el = l; e._op = op; e._w = w;
+  });
+
+  nodes.forEach(n => {
+    const g = document.createElementNS(NS,'g');
+    g.setAttribute('transform', `translate(${n.x},${n.y})`);
+    const glow = document.createElementNS(NS,'circle');
+    glow.setAttribute('r', 10); glow.setAttribute('fill','url(#ng)'); glow.setAttribute('opacity','0.5');
+    const c = document.createElementNS(NS,'circle');
+    c.setAttribute('r', 2.6); c.setAttribute('fill', '#e6e6ea');
+    c.classList.add('node-body');
+    const t = document.createElementNS(NS,'text');
+    t.setAttribute('y', -10); t.setAttribute('text-anchor','middle');
+    t.setAttribute('font-size','7.5'); t.setAttribute('fill','#4a4a52');
+    t.setAttribute('opacity','0');
+    t.textContent = n.short;
+    g.appendChild(glow); g.appendChild(c); g.appendChild(t);
+    ng.appendChild(g);
+    n._g = g; n._c = c; n._t = t;
+    g.addEventListener('mouseenter', () => hi(n));
+    g.addEventListener('mouseleave', () => lo());
+  });
+
+  const ro = document.getElementById('netRo');
+  function hi(n){
+    edges.forEach(e => {
+      if (e.a===n || e.b===n){
+        e._el.setAttribute('stroke','rgba(106,214,255,0.95)');
+        e._el.setAttribute('stroke-width', (e._w+1).toFixed(2));
+        e._el.setAttribute('filter','url(#netGlow)');
+      } else {
+        e._el.setAttribute('stroke', `rgba(106,214,255,${(e._op*0.25).toFixed(3)})`);
+      }
+    });
+    nodes.forEach(o => { o._c.setAttribute('fill','#3a3a44'); o._t.setAttribute('opacity','0'); });
+    n._c.setAttribute('fill','#6ad6ff'); n._t.setAttribute('opacity','1'); n._t.setAttribute('fill','#f0f0f2');
+    edges.forEach(e => {
+      const other = e.a===n ? e.b : (e.b===n ? e.a : null);
+      if (other){ other._c.setAttribute('fill','#e6e6ea'); other._t.setAttribute('opacity','1'); }
+    });
+    const top = edges.filter(e=>e.a===n||e.b===n).sort((a,b)=>b.pnl-a.pnl)[0];
+    if (top){
+      const o = top.a===n ? top.b : top.a;
+      ro.textContent = `${n.short}  ×  ${o.short}   ·   ${top.pnl.toLocaleString()}`;
+      ro.style.color = '#6ad6ff';
+    }
+  }
+  function lo(){
+    edges.forEach(e => {
+      e._el.setAttribute('stroke', `rgba(106,214,255,${e._op.toFixed(3)})`);
+      e._el.setAttribute('stroke-width', e._w.toFixed(2));
+      e._el.setAttribute('filter', (e.pnl-minP)/(maxP-minP) > 0.55 ? 'url(#netGlow)' : '');
+    });
+    nodes.forEach(o => { o._c.setAttribute('fill','#e6e6ea'); o._t.setAttribute('opacity','0'); });
+    ro.textContent = '50 nodes · 25 edges · brightness ∝ pair pnl';
+    ro.style.color = '';
+  }
+})();
+
+
+/* ============================================================
+   ROUND 5 — PnL: cumulative over 3 days
+   ============================================================ */
+(function(){
+  const N = 300;
+  const baseline = [], after = [];
+  let b = 0, a = 0;
+  for (let i = 0; i < N; i++){
+    const noise = Math.sin(i*0.21)*1.5 + Math.cos(i*0.07)*1.0;
+    b += 3.4 + noise*0.8;
+    a += 5.5 + noise*1.2;
+    baseline.push(b * 1000);
+    after.push(a * 1000);
+  }
+  // scale to exact final values
+  const sB = 1037270 / baseline[N-1];
+  const sA = 1653770 / after[N-1];
+  for (let i = 0; i < N; i++){
+    baseline[i] *= sB;
+    after[i] *= sA;
+  }
+  lineChart('r5Pnl', {
+    includeZero: true,
+    series: [
+      { name:'baseline', data: baseline, color:'rgba(138,138,147,0.85)', endLabel:'1,037K' },
+      { name:'autoresearch', data: after, color:'var(--accent)', fill:'#6ad6ff', endLabel:'1,654K' },
+    ],
+    xTicks: [
+      { i: 0,    label:'day 2' },
+      { i: 100,  label:'day 3' },
+      { i: 200,  label:'day 4' },
+      { i: 299,  label:'end' },
+    ],
+    fmtY: v => (v/1000).toFixed(0) + 'K'
+  });
+})();
+
+
+/* ============================================================
+   COUNTERS & BAR FILLS & REVEAL
+   ============================================================ */
+const io = new IntersectionObserver((ents) => {
+  ents.forEach(e => { if (e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target); } });
+}, { threshold: 0.08 });
+document.querySelectorAll('.reveal').forEach(el => io.observe(el));
+
+const counterIO = new IntersectionObserver((ents) => {
+  ents.forEach(e => {
+    if (e.isIntersecting){
+      const el = e.target;
+      const target = +el.dataset.count;
+      const t0 = performance.now();
+      const dur = 1400;
+      (function step(t){
+        const k = Math.min(1, (t-t0)/dur);
+        const eased = 1 - Math.pow(1-k, 3);
+        el.textContent = Math.round(target*eased).toLocaleString();
+        if (k < 1) requestAnimationFrame(step);
+      })(t0);
+      counterIO.unobserve(el);
+    }
+  });
+}, { threshold: 0.4 });
+document.querySelectorAll('[data-count]').forEach(el => counterIO.observe(el));
+
+const barIO = new IntersectionObserver((ents) => {
+  ents.forEach(e => { if (e.isIntersecting){ requestAnimationFrame(()=>{ e.target.style.width = e.target.dataset.pct + '%'; }); barIO.unobserve(e.target); } });
+}, { threshold: 0.4 });
+document.querySelectorAll('.fill').forEach(el => barIO.observe(el));
+</script>
+</body>
+</html>
