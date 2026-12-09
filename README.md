@@ -19,37 +19,9 @@ for each round, plus a static demo of the framework.
 | 04    | VF MM + hydrogel · regime-adaptive | 26,576     | 43,202      | 1.63×  |
 | 05    | 50-product universe · 25 pairs    | 1,037,270   | 1,653,770   | 1.59×  |
 
-## Repo structure
+## More
 
-```
-round1/round1_trader.py    final · IPR trend follower + ACO best-quote MM
-round3/round3_trader.py    final · VEV voucher shorting + timed flatten @ 60k
-round4/round4_trader.py    final · VF MM + regime-adaptive hydrogel + voucher edge
-round5/round5_trader.py    final · 25-pair statistical arbitrage portfolio
-
-showcase/index.html        static demo of the framework (Vercel root)
-vercel.json                deploy config — points Vercel at showcase/
-```
-
-Per-round market data lives in `roundN/data/` and is gitignored.
-
-## Demo
-
-The `showcase/` site visualises the autoresearch framework and each
-round's algorithm, PnL curve, and baseline → final comparison.
-
-```bash
-# preview locally
-open showcase/index.html
-```
-
-### Deploy to Vercel
-
-The repo is already configured. Either:
-
-- **Dashboard** — import the repo at [vercel.com/new](https://vercel.com/new).
-  No build step is needed; `vercel.json` points the deploy at `showcase/`.
-- **CLI** — `npm i -g vercel && vercel`.
+Repo structure, local preview and deploy steps: [docs/DETAILS.md](docs/DETAILS.md).
 
 ## License
 
